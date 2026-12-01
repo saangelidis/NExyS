@@ -7,6 +7,7 @@
 *.gen/
 *.tmp/
 .Xil/
+*.xpr
 
 # Keep user sources, constraints, and the project file
 # (*.srcs/ and *.xpr are tracked)
