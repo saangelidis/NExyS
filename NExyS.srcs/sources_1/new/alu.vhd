@@ -21,6 +21,7 @@
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
+use IEEE.NUMERIC_STD.ALL;
 
 -- Uncomment the following library declaration if using
 -- arithmetic functions with Signed or Unsigned values
@@ -34,22 +35,46 @@ use IEEE.STD_LOGIC_1164.ALL;
 entity alu is
 --  Port ( );
 port(
-    clk          : in  std_logic;
-    register_1   : in  std_logic_vector(7 downto 0);
-    register_2   : in  std_logic_vector(7 downto 0);
-    register_out : out std_logic_vector(7 downto 0)
+    ALU_Control        : in  std_logic_vector(2 DOWNTO 0); -- selects operation
+    carry_in           : in  std_logic;                    
+    register_1         : in  std_logic_vector(7 downto 0); 
+    register_2         : in  std_logic_vector(7 downto 0); 
+    register_out       : out std_logic_vector(7 downto 0); 
+    -- flags --
+    overflow           : out std_logic;
+    carry_out          : out std_logic
 );
 end alu;
 
 architecture Behavioral of alu is
+    
+    signal sum : unsigned(8 downto 0); 
+    signal carries   : unsigned(8 downto 0); 
 
-begin
-
-clk_proc: process(clk)
-begin
-    if rising_edge(clk) then
+    begin
+    calculation : process(ALU_Control, register_1, register_2, carry_in)
+    begin
         
-    end if;
+        case ALU_Control is
+            when "000" =>
+                carries <= (0 => carry_in, others => '0');
+                sum  <= unsigned('0' & register_1) + unsigned('0' & register_2) + carries;
+                register_out <= std_logic_vector(sum(7 downto 0));
+                carry_out <= sum(8);
+                overflow <= (register_1(7) xnor register_2(7)) and (register_1(7) xor sum(7));
+            
+            when "001" => 
+                register_out <= register_1 and register_2;
+            when "010" => 
+                register_out <= register_1 or register_2;
+            when "011" => 
+                register_out <= register_1 xor register_2;
+            when "100" =>   
+                register_out <= carry_in & register_1(7 downto 1); -- SR (LSR if cin='0', ROR if cin=C flag)
+                carry_out <= register_1(0); 
+                
+            when others => null;
+        end case;
 end process;
 
 
