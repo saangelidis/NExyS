@@ -33,6 +33,10 @@ use IEEE.STD_LOGIC_1164.ALL;
 
 entity byte_register is
 --  Port ( );
+    generic(
+        DATA_WIDTH : integer := 8
+    );
+
     port(
       value_in     : in  std_logic_vector(7 downto 0);
       write_enable : in  std_logic;
