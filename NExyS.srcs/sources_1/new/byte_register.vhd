@@ -34,21 +34,20 @@ use IEEE.STD_LOGIC_1164.ALL;
 entity byte_register is
 --  Port ( );
     generic(
-        DATA_WIDTH : integer := 8
+        DATA_WIDTH: integer := 8
     );
-
     port(
-      value_in     : in  std_logic_vector(7 downto 0);
+      value_in     : in  std_logic_vector(DATA_WIDTH-1 downto 0);
       write_enable : in  std_logic;
       read_enable  : in  std_logic;
       clk          : in  std_logic;
-      value_out    : out std_logic_vector(7 downto 0)
+      value_out    : out std_logic_vector(DATA_WIDTH-1 downto 0)
     );
 end byte_register;
 
 architecture Behavioral of byte_register is
 
-signal value: std_logic_vector(7 downto 0);
+signal value: std_logic_vector(DATA_WIDTH-1 downto 0);
 
 begin
     clk_proc : process(clk) 

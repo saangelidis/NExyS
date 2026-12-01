@@ -40,6 +40,7 @@ entity NExyS_top is
 end NExyS_top;
 
 architecture Behavioral of NExyS_top is
+    
     begin
 
     A : entity work.byte_register
@@ -51,7 +52,7 @@ architecture Behavioral of NExyS_top is
         value_out =>
     );
     
-    X : byte_register
+    X : entity work.byte_register
     port map (
         value_in => 
         write_enable =>
@@ -60,7 +61,7 @@ architecture Behavioral of NExyS_top is
         value_out =>
     );
     
-    Y : byte_register
+    Y : entity work.byte_register
     port map (
         value_in => 
         write_enable =>
@@ -69,7 +70,7 @@ architecture Behavioral of NExyS_top is
         value_out =>
     );
     
-    SP : byte_register
+    SP : entity work.byte_register
     port map (
         value_in => 
         write_enable =>
@@ -78,7 +79,7 @@ architecture Behavioral of NExyS_top is
         value_out =>
     );
     
-    P : byte_register
+    P : entity work.byte_register
     port map (
         value_in => 
         write_enable =>
@@ -86,7 +87,17 @@ architecture Behavioral of NExyS_top is
         clk =>
         value_out =>
     );
-    
+    PC : entity work.byte_register
+    generic map(
+        DATA_WIDTH => 16
+    );
+    port map (
+        value_in => 
+        write_enable =>
+        read_enable =>
+        clk => 
+        value_out =>
+    );
     
     
 end Behavioral;
