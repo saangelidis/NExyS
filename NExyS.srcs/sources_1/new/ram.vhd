@@ -36,15 +36,16 @@ entity ram is
 --  Port ( );
 port(
     clk      : in    std_logic;
-    address  : in    std_logic_vector(10 downto 0);
-    data     : inout std_logic_vector(7 downto 0);
     cs       : in    std_logic;
-    we       : in    std_logic
+    we       : in    std_logic;
+    address  : in    std_logic_vector(10 downto 0);
+    data_in  : in    std_logic_vector(7 downto 0);
+    data_out : out   std_logic_vector(7 downto 0)
 );
 end ram;
 
 architecture Behavioral of ram is
-    type byte_arr is array(0 to 1024) of std_logic_vector(7 downto 0);
+    type byte_arr is array(0 to 2047) of std_logic_vector(7 downto 0);
     signal ram: byte_arr := (others => (others => '0'));
 begin
 
@@ -52,9 +53,9 @@ clk_proc: process(clk)
 begin
     if rising_edge(clk) and cs = '1' then
         if we = '1' then
-            ram(to_integer(unsigned(address))) <= data;
+            ram(to_integer(unsigned(address))) <= data_in;
         else
-            data <= ram(to_integer(unsigned(address)));
+            data_out <= ram(to_integer(unsigned(address)));
         end if;
     end if;
 end process;

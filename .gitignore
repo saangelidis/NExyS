@@ -9,6 +9,9 @@
 .Xil/
 *.xpr
 
+# Vivado waveform configs
+*.wcfg
+
 # Keep user sources, constraints, and the project file
 # (*.srcs/ and *.xpr are tracked)
 

@@ -39,7 +39,6 @@ entity byte_register is
     port(
       value_in     : in  std_logic_vector(DATA_WIDTH-1 downto 0);
       write_enable : in  std_logic;
-      read_enable  : in  std_logic;
       clk          : in  std_logic;
       value_out    : out std_logic_vector(DATA_WIDTH-1 downto 0)
     );
@@ -47,7 +46,7 @@ end byte_register;
 
 architecture Behavioral of byte_register is
 
-signal value: std_logic_vector(DATA_WIDTH-1 downto 0);
+signal value: std_logic_vector(DATA_WIDTH-1 downto 0) := (others => '0');
 
 begin
     clk_proc : process(clk) 
@@ -56,9 +55,7 @@ begin
             if write_enable = '1' then
                 value <= value_in;
             end if;
-            if read_enable = '1' then
-                value_out <= value;
-            end if;
         end if;
     end process;
+    value_out <= value;
 end Behavioral;

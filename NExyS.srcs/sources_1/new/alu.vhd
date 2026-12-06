@@ -47,35 +47,38 @@ port(
 end alu;
 
 architecture Behavioral of alu is
-    
-    signal sum : unsigned(8 downto 0); 
-    signal carries   : unsigned(8 downto 0); 
+    begin
+    calculation : process (ALU_Control, register_1, register_2, carry_in)
+        variable sum : unsigned(8 downto 0);
+    begin
+        -- defaults: every output has a value on every path
+        register_out <= (others => '0');
+        carry_out    <= '0';
+        overflow     <= '0';
 
-    begin
-    calculation : process(ALU_Control, register_1, register_2, carry_in)
-    begin
-        
         case ALU_Control is
-            when "000" =>
-                carries <= (0 => carry_in, others => '0');
-                sum  <= unsigned('0' & register_1) + unsigned('0' & register_2) + carries;
+            when "000" => -- SUM
+                sum := unsigned('0' & register_1) + unsigned('0' & register_2);
+                if carry_in = '1' then
+                    sum := sum + 1;
+                end if;
                 register_out <= std_logic_vector(sum(7 downto 0));
-                carry_out <= sum(8);
-                overflow <= (register_1(7) xnor register_2(7)) and (register_1(7) xor sum(7));
+                carry_out    <= sum(8);
+                overflow     <= (register_1(7) xnor register_2(7)) and (register_1(7) xor sum(7));
             
-            when "001" => 
+            when "001" => -- AND
                 register_out <= register_1 and register_2;
-            when "010" => 
+            when "010" => -- OR
                 register_out <= register_1 or register_2;
-            when "011" => 
+            when "011" => -- XOR
                 register_out <= register_1 xor register_2;
-            when "100" =>   
-                register_out <= carry_in & register_1(7 downto 1); -- SR (LSR if cin='0', ROR if cin=C flag)
-                carry_out <= register_1(0); 
-                
-            when others => null;
+            when "100" => -- SHIFT RIGHT
+                register_out <= carry_in & register_1(7 downto 1);
+                carry_out    <= register_1(0);
+            when others =>
+                null;
         end case;
-end process;
+    end process;
 
 
 end Behavioral;
