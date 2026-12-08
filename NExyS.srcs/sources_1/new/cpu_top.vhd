@@ -41,17 +41,23 @@ architecture Behavioral of cpu_top is
     signal ALUFlags : std_logic_vector(7 downto 0); -- NV(1B D)IZC -- P register
     signal SP_in, SP_out, IR_out : std_logic_vector(7 downto 0);
     signal PC_in, PC_out : std_logic_vector(15 downto 0);
+    signal AD_in, AD_out : std_logic_vector(15 downto 0);
     signal P_out : std_logic_vector(7 downto 0);
-    signal A_we, X_we, Y_we, SP_we, P_we, IR_we, PC_we : std_logic;
+    signal A_we, X_we, Y_we, SP_we, P_we, IR_we, PC_we, AD_we : std_logic;
+    
+    type ad_load_t is (AD_ZP, AD_LO, AD_HI);
+    signal ad_load : ad_load_t;
+    signal index_val : std_logic_vector(7 downto 0);   -- X or Y for indexed modes, 0 otherwise
     
     signal registers_we : std_logic;
     
-    type addr_src_t is (ADDR_PC, ADDR_STACK);
+    type addr_src_t is (ADDR_PC, ADDR_STACK, ADDR_AD);
     signal addr_sel : addr_src_t;
-    signal PC_inc : std_logic;
+    signal PC_inc  : std_logic;
+    signal pc_load : std_logic;                        -- JMP: load PC from {operand high byte, AD low}
     signal mem_we : std_logic;
     
-    type state_t is (S_FETCH, S_EXECUTE, S_HALT);
+    type state_t is (S_FETCH, S_EXECUTE, S_FETCH_BYTE_1, S_FETCH_BYTE_2, S_MEM, S_HALT);
     signal state, next_state : state_t;
     
    begin
@@ -116,6 +122,27 @@ architecture Behavioral of cpu_top is
         value_out => PC_out
     );
     
+    AD : entity work.byte_register
+    generic map(
+        DATA_WIDTH => 16
+    )
+    port map (
+        value_in => AD_in,
+        write_enable => AD_we,
+        clk => clk,
+        value_out => AD_out
+    );
+    
+    index_val <= Xreg_out when addr_mode = MODE_ZP_X or addr_mode = MODE_ABS_X else
+                 Yreg_out when addr_mode = MODE_ZP_Y or addr_mode = MODE_ABS_Y else
+                 x"00";
+
+    with ad_load select
+        AD_in <= x"00" & std_logic_vector(unsigned(data_in) + unsigned(index_val))   when AD_ZP,  -- 8-bit add: wraps inside page zero
+                 AD_out(15 downto 8) & data_in                                      when AD_LO,  -- absolute: low byte
+                 std_logic_vector(unsigned(data_in & AD_out(7 downto 0))
+                                  + resize(unsigned(index_val), 16))                when AD_HI;  -- absolute: high byte, 16-bit add carries into the page
+    
     ALU : entity work.alu
     port map(
     ALU_Control => ALUControl_Wire,      
@@ -141,8 +168,9 @@ SP_we <= registers_we when selectDest = SEL_SP else '0';
 P_we  <= registers_we;   
  
 -- clocking the Program Counter --
-PC_in <= std_logic_vector(unsigned(PC_out) + 1);
-PC_we <= PC_inc; 
+PC_in <= data_in & AD_out(7 downto 0) when pc_load = '1' else   -- JMP $nnnn
+         std_logic_vector(unsigned(PC_out) + 1);
+PC_we <= PC_inc or pc_load;
 
     ControlUnit : entity work.instruction_decode
     port map(
@@ -168,7 +196,8 @@ PC_we <= PC_inc;
 
 with addr_sel select
     address_bus <= PC_out when ADDR_PC,
-                   x"01" & SP_out when ADDR_STACK; -- 2 byte stack addresses are always 01XX in hex
+                   x"01" & SP_out when ADDR_STACK, -- 2 byte stack addresses are always 01XX in hex
+                   AD_out when ADDR_AD;            -- effective address of the operand
 
 -- clocking the data "bus"
 data_out <= ALUOutput;
@@ -298,13 +327,16 @@ begin
     end if;
 end process;
 
-control : process (state, op_type, addr_mode, reset)
+control : process (state, op_type, addr_mode, selectDest, reset)
 begin
 
     IR_we <= '0';
     pc_inc <= '0';
     registers_we <= '0';
     mem_we <= '0';
+    AD_we <= '0';
+    ad_load <= AD_ZP;
+    pc_load <= '0';
     addr_sel <= ADDR_PC;
     next_state <= state;
     
@@ -327,12 +359,49 @@ begin
                             registers_we <= '1';        -- the operand is on data_in right now
                             pc_inc  <= '1';             -- step past the operand byte
                             next_state <= S_FETCH;
+                        when MODE_ZP | MODE_ZP_X | MODE_ZP_Y =>   -- LDA $10, STA $10,X, LDX $10,Y...
+                            AD_we   <= '1';             -- latch $00nn (+X/Y) into AD
+                            ad_load <= AD_ZP;
+                            pc_inc  <= '1';             -- step past the operand byte
+                            next_state <= S_MEM;
+                        when MODE_ABS | MODE_ABS_X | MODE_ABS_Y => -- LDA $1234, STA $1234,X...
+                            AD_we   <= '1';             -- latch the low byte into AD
+                            ad_load <= AD_LO;
+                            pc_inc  <= '1';
+                            next_state <= S_FETCH_BYTE_2;
                         when others =>
                             next_state <= S_HALT;     -- not built yet
                     end case;
+                elsif op_type = OP_JMP and addr_mode = MODE_ABS then  -- JMP $nnnn
+                    AD_we   <= '1';                   -- latch the low byte of the target
+                    ad_load <= AD_LO;
+                    pc_inc  <= '1';
+                    next_state <= S_FETCH_BYTE_2;
                 else
-                    next_state <= S_HALT;             -- branches, JMP, push/pull... not built yet
+                    next_state <= S_HALT;             -- branches, JMP (ind), push/pull... not built yet
                 end if;
+
+            when S_MEM =>                             -- operand access at the address in AD
+                addr_sel     <= ADDR_AD;              -- data_in = mem[AD]
+                registers_we <= '1';                  -- loads/ALU ops write dest; also updates P
+                if selectDest = SEL_MEM then
+                    mem_we <= '1';                    -- stores and read-modify-write (ASL, INC...)
+                end if;
+                next_state <= S_FETCH;
+
+            when S_FETCH_BYTE_2 =>                    -- high byte of an absolute address is on data_in
+                if op_type = OP_JMP then
+                    pc_load    <= '1';                -- PC <= {data_in, AD low}
+                    next_state <= S_FETCH;
+                else
+                    AD_we   <= '1';                   -- AD <= {data_in, AD low} + X/Y
+                    ad_load <= AD_HI;
+                    pc_inc  <= '1';                   -- step past the high byte
+                    next_state <= S_MEM;
+                end if;
+
+            when S_FETCH_BYTE_1 =>
+                next_state <= S_HALT;                 -- unused for now (JMP ($nnnn) pointer fetch later)
 
             when S_HALT =>
                 null;                                 -- stay here forever
