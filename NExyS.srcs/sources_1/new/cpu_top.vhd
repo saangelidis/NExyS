@@ -11,7 +11,10 @@ entity cpu_top is
         data_out   : out std_logic_vector(7 DOWNTO 0);
         data_we    : out std_logic;                      
         address_bus: out std_logic_vector(15 DOWNTO 0);
-        INP        : out std_logic 
+        INP        : out std_logic;
+        -- system integration (defaults keep tb_cpu working unchanged)
+        ce         : in std_logic := '1';                -- one CPU cycle per pulse (master_ce from address_decoder)
+        nmi_n      : in std_logic := '1'                 -- from the PPU, active low; not handled yet
     );
 end cpu_top;
 
@@ -327,7 +330,7 @@ begin
     end if;
 end process;
 
-control : process (state, op_type, addr_mode, selectDest, reset)
+control : process (state, op_type, addr_mode, selectDest, reset, ce)
 begin
 
     IR_we <= '0';
@@ -407,6 +410,18 @@ begin
                 null;                                 -- stay here forever
 
         end case;
+    end if;
+
+    -- Bus timing (see address_decoder): a CPU cycle lasts from one ce pulse to
+    -- the next. Between pulses nothing may change, so registers and the state
+    -- only update on ce. address_bus/data_we stay driven the whole cycle.
+    if ce = '0' then
+        IR_we        <= '0';
+        pc_inc       <= '0';
+        registers_we <= '0';
+        AD_we        <= '0';
+        pc_load      <= '0';
+        next_state   <= state;
     end if;
 end process;
 
