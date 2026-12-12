@@ -67,7 +67,11 @@ begin
 
     ------------------------------------------------------------------ clock / reset
     clocks : entity work.clk_40mhz
-    port map (clk_in => clk_in, clk_out => clk, locked => locked);
+    port map (
+       clk_in => clk_in, 
+       clk_out => clk, 
+       locked => locked
+       );
 
     -- hold reset until the MMCM locks, release it synchronously
     process (clk, locked)
