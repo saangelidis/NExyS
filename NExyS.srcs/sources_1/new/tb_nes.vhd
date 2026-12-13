@@ -18,7 +18,7 @@
 --
 -- PROGRAM is opened relative to the simulator's working directory; point it at
 -- NExyS.srcs/sources_1/new/tb_nes_program.hex. Under GHDL, compile a behavioural
--- clk_40mhz in place of the MMCM one (xsim simulates the MMCM itself).
+-- clk_wiz_0 in place of the Clocking Wizard IP (xsim simulates the IP itself).
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -79,6 +79,7 @@ begin
             report "TEST FAILED" severity error;
         end if;
         done <= true;
+        std.env.stop;      -- the MMCM model keeps running, so "run all" would never end
         wait;
     end process;
 end Behavioral;

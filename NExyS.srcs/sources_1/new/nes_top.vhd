@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------------------
 -- NExyS project top (Nexys A7-100T)
 --
---   clk_in 100 MHz -> clk_40mhz -> everything runs on the 40 MHz pixel clock
+--   clk_in 100 MHz -> clk_wiz_0 -> everything runs on the 40 MHz pixel clock
 --   ppu_clkgen: dot_ce (PPU, ~5.39 MHz) and cpu_ce (every 3rd dot, ~1.8 MHz)
 --
 --   cpu_top (U6) ---- address_decoder (U3) ---+--- ram, 2 KB       (U1)
@@ -40,6 +40,15 @@ entity nes_top is
 end nes_top;
 
 architecture Behavioral of nes_top is
+    -- Clocking Wizard IP (sources_1/ip/clk_wiz_0): 100 MHz -> 40 MHz
+    component clk_wiz_0
+        port (
+            clk_out1 : out std_logic;
+            locked   : out std_logic;
+            clk_in1  : in  std_logic
+        );
+    end component;
+
     signal clk, locked : std_logic;
     signal rst_sync : std_logic_vector(1 downto 0) := "11";
     signal reset : std_logic;
@@ -66,8 +75,8 @@ architecture Behavioral of nes_top is
 begin
 
     ------------------------------------------------------------------ clock / reset
-    clocks : entity work.clk_40mhz
-    port map (clk_in => clk_in, clk_out => clk, locked => locked);
+    clocks : clk_wiz_0
+    port map (clk_in1 => clk_in, clk_out1 => clk, locked => locked);
 
     -- hold reset until the MMCM locks, release it synchronously
     process (clk, locked)
