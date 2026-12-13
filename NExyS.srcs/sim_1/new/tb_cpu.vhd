@@ -1,10 +1,10 @@
 ----------------------------------------------------------------------------------
 -- tb_cpu_full: self-checking test of everything cpu_top implements so far
 --
--- Runs a 2652-byte test program (see tb_cpu_full_program.lst for the
+-- Runs a 2664-byte test program (see tb_cpu_full_program.lst for the
 -- assembly with addresses) from a 64 KB memory, then checks:
 --   1. reset: the first bus addresses after reset are $FFFC, $FFFD, $8000
---   2. 245 result bytes the program stored ($0200-$02FF and $0700-$07FF),
+--   2. 247 result bytes the program stored ($0200-$02FF and $0700-$07FF),
 --      covering all 151 official opcodes, including ($nn,X) / ($nn),Y with
 --      zero-page wrap and page-cross cases ($0290-$02A9)
 --   3. 12 cycle counts, measured between marker stores to $03xx, for the
@@ -31,8 +31,8 @@
 -- prints one line per failure and a summary; a pass ends with
 -- "ALL TESTS PASSED". If the CPU never reaches the end ($8616) within the
 -- time limit, the test reports the last address it saw.
---
--- source: dr. claude
+
+-- source: genAI
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -1802,7 +1802,7 @@ architecture sim of tb_cpu_full is
         16#9079# => x"B3",
         16#907A# => x"02",
         16#907B# => x"4C",
-        16#907C# => x"84",
+        16#907C# => x"90",
         16#907D# => x"90",
         16#907E# => x"BD",
         16#907F# => x"01",
@@ -1810,12 +1810,24 @@ architecture sim of tb_cpu_full is
         16#9081# => x"8D",
         16#9082# => x"B4",
         16#9083# => x"02",
-        16#9084# => x"8D",
-        16#9085# => x"03",
-        16#9086# => x"40",
-        16#9087# => x"E6",
-        16#9088# => x"61",
-        16#9089# => x"40",
+        16#9084# => x"BD",
+        16#9085# => x"02",
+        16#9086# => x"01",
+        16#9087# => x"8D",
+        16#9088# => x"BA",
+        16#9089# => x"02",
+        16#908A# => x"BD",
+        16#908B# => x"03",
+        16#908C# => x"01",
+        16#908D# => x"8D",
+        16#908E# => x"BB",
+        16#908F# => x"02",
+        16#9090# => x"8D",
+        16#9091# => x"03",
+        16#9092# => x"40",
+        16#9093# => x"E6",
+        16#9094# => x"61",
+        16#9095# => x"40",
         16#9100# => x"A9",
         16#9101# => x"37",
         16#9102# => x"85",
@@ -2703,7 +2715,7 @@ architecture sim of tb_cpu_full is
         others => x"00"
     );
 
-    constant N_CHECKS : natural := 245;
+    constant N_CHECKS : natural := 247;
     type check_t is record
         addr  : natural;
         value : std_logic_vector(7 downto 0);
@@ -2862,6 +2874,8 @@ architecture sim of tb_cpu_full is
         (16#02B2#, x"85", "IRQ 1 pushed PC high                        "),
         (16#02B3#, x"B4", "IRQ 1 P in handler (I=1)                    "),
         (16#02B4#, x"20", "IRQ 2 pushed P (B=0, bit 5=1)               "),
+        (16#02BA#, x"01", "IRQ 2 pushed PC low (one INY after CLI)     "),
+        (16#02BB#, x"86", "IRQ 2 pushed PC high                        "),
         (16#0280#, x"24", "NMI 1 pushed P (B=0, bit 5=1)               "),
         (16#0281#, x"A3", "NMI 1 pushed PC low                         "),
         (16#0282#, x"85", "NMI 1 pushed PC high                        "),

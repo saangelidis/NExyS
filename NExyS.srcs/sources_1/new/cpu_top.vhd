@@ -67,9 +67,12 @@ architecture Behavioral of cpu_top is
         DOUT_PC_LO, -- for JSR/RTS instructions to load high or low byte of program counter 
         DOUT_PC_HI, 
         DOUT_P,     -- for BRK
-        DOUT_P_INT  -- for NMI & IRQ
+        DOUT_P_INT,  -- for NMI & IRQ
+        DOUT_DL      -- RMW: write the old value back -- source: GENAI
         ); 
     signal dout_load : dout_load_t;
+    
+    signal mem_from_dl, index_carry, is_rmw, is_store : std_logic; -- cycle timing fixes -- source: GENAI
     
     type addr_src_t is (ADDR_PC, ADDR_STACK, ADDR_AD, ADDR_AD_INC, ADDR_VEC_LO, ADDR_VEC_HI);
     signal addr_sel : addr_src_t;
@@ -102,13 +105,18 @@ architecture Behavioral of cpu_top is
         S_STACK, 
         S_PULL,
         S_JSR_LO,
-        S_VECTOR
+        S_VECTOR,
+        S_NAP,          -- extra index / page-cross fix-up cycle   -- source: GENAI
+        S_RMW_NAP,      -- RMW: write the old value back            -- source: GENAI
+        S_RMW_WRITE     -- RMW: write the new value                 -- source: GENAI
         );
     signal state, next_state : state_t;
     
     signal nmi_prev, nmi_pending, is_nmi, take_nmi, nmi_done: std_logic; -- source: genAI
-    signal irq_line, is_irq, take_irq, irq_done : std_logic;
-         
+    signal i_prev, irq_mask, irq_line, is_irq, take_irq, irq_done : std_logic; -- source: GENAI
+    signal abs_low_sum, ind_low_sum : unsigned(8 downto 0);                    -- source: GENAI
+  
+    
     begin
     INP <= '0'; 
     RST_in <= reset;
@@ -219,6 +227,18 @@ architecture Behavioral of cpu_top is
                                   + resize(unsigned(index_val), 16))                when AD_HI,  -- absolute: high byte, 16-bit add carries into the page
                  std_logic_vector(unsigned(data_in & DL_out) + resize(y_inc, 16))   when AD_IND;
     
+    -- Cycle timing: page-cross detection and store/RMW detection -- source: GENAI
+    -- low-byte adds, 9 bits wide so bit 8 is the carry (= page cross)
+    abs_low_sum <= ('0' & unsigned(AD_out(7 downto 0))) + ('0' & unsigned(index_val));  -- abs,X / abs,Y
+    ind_low_sum <= ('0' & unsigned(DL_out)) + ('0' & y_inc);                            -- ($nn),Y
+    index_carry <= ind_low_sum(8) when addr_mode = MODE_IND_Y else abs_low_sum(8);
+
+    -- RMW reads memory and writes it back; a store only writes it
+    is_rmw   <= '1' when selectDest = SEL_MEM and (selectA = SEL_MEM or selectB = SEL_MEM) else '0';
+    is_store <= '1' when selectDest = SEL_MEM and is_rmw = '0' else '0';
+    
+    
+    
     ALU : entity work.alu
     port map(
     ALU_Control => ALUControl_Wire,      
@@ -294,12 +314,13 @@ with dout_load select
     data_out <= PC_out(15 downto 8) when DOUT_PC_HI,
                 PC_out(7 downto 0) when DOUT_PC_LO,
                 ALUOutput when DOUT_ALU,
+                DL_out when DOUT_DL,                       -- source: GENAI
                 P_out or "00110000" when DOUT_P,
                 P_out or "00100000" when DOUT_P_INT;
 
 data_we <= mem_we;
 
-process (selectA, accumulator_out, Xreg_out, Yreg_out, SP_out, P_out, data_in)
+process (selectA, accumulator_out, Xreg_out, Yreg_out, SP_out, P_out, data_in, DL_out, mem_from_dl)
 begin
     case selectA is
         when SEL_NONE => 
@@ -315,11 +336,15 @@ begin
         when SEL_P => 
             ALU_A <= P_out or "00110000";
         when SEL_MEM =>
+        if mem_from_dl = '1' then                   -- RMW write cycle: operand from DL -- source: GENAI
+            ALU_A <= DL_out;
+        else    
             ALU_A <= data_in;
+        end if;    
     end case;
 end process;
 
-process (selectB, accumulator_out, Xreg_out, Yreg_out, SP_out, P_out, data_in)
+process (selectB, accumulator_out, Xreg_out, Yreg_out, SP_out, P_out, data_in, DL_out, mem_from_dl)
 begin
     case selectB is
         when SEL_NONE => 
@@ -335,7 +360,11 @@ begin
         when SEL_P => 
             tempALU_B <= P_out or "00110000";
         when SEL_MEM =>
-            tempALU_B <= data_in;
+            if mem_from_dl = '1' then               -- RMW write cycle: operand from DL -- source: GENAI
+                tempALU_B <= DL_out;
+            else    
+                tempALU_B <= data_in;
+            end if;
     end case;
 end process;
 
@@ -486,13 +515,14 @@ begin
     end if;
 end process;
 
--- IRQ: level-sensitive request, IRQ-in-progress flag -- SOURCE: genAI
+-- IRQ: level-sensitive request, IRQ-in-progress flag, delayed I for polling -- source: GENAI
 irq_flags : process (clk)
 begin
     if rising_edge(clk) then
         if reset = '1' then
             irq_line <= '1';
             is_irq   <= '0';
+            i_prev   <= '1';
         elsif ce = '1' then
             irq_line <= irq_n;                       -- sample the pin once per CPU cycle
 
@@ -501,9 +531,21 @@ begin
             elsif irq_done = '1' then                -- IRQ vector loaded: sequence finished
                 is_irq <= '0';
             end if;
+
+            -- I as it was when the instruction started: captured at every opcode
+            -- fetch, forced to 1 when an interrupt/BRK/reset sequence sets I
+            if state = S_FETCH then
+                i_prev <= P_out(2);
+            elsif set_i = '1' then
+                i_prev <= '1';
+            end if;
         end if;
     end if;
 end process;
+
+-- I used for the IRQ check: the delayed value, except right after RTI, -- source: GENAI
+-- whose restored I takes effect immediately (IR still holds RTI in S_FETCH)
+irq_mask <= P_out(2) when op_type = OP_RTI else i_prev;
 
 -- for control FSM
 state_reg : process (clk)
@@ -517,7 +559,7 @@ begin
     end if;
 end process;
 
-control : process (state, op_type, addr_mode, selectDest, reset, ce, take_branch, page_crossed, rst_out, nmi_pending, is_nmi, irq_line, is_irq, P_out)
+control : process (state, op_type, addr_mode, selectDest, reset, ce, take_branch, page_crossed, rst_out, nmi_pending, is_nmi, irq_line, is_irq, P_out, index_carry, is_rmw, is_store, irq_mask)
 begin
 -- defaults --
     DL_we <= '0';
@@ -543,6 +585,8 @@ begin
     nmi_done <= '0';
     take_irq <= '0';
     irq_done <= '0';
+    mem_from_dl  <= '0';                                  -- source: GENAI
+
     
     if reset = '0' then
         case state is
@@ -580,7 +624,7 @@ begin
                 next_state <= S_EXECUTE;
                 if nmi_pending = '1' then
                     take_nmi <= '1';
-                elsif irq_line = '0' and P_out(2) = '0' then
+                elsif irq_line = '0' and irq_mask = '0' then -- delayed I (polling) -- source: GENAI
                     take_irq <= '1';           
                 else
                     pc_inc <= '1';
@@ -601,7 +645,11 @@ begin
                             AD_we   <= '1';             -- latch $00nn (+X/Y) into AD
                             ad_sel <= AD_ZP;
                             pc_inc  <= '1';             -- step past the operand byte
-                            next_state <= S_MEM;
+                            if addr_mode = MODE_ZP then -- zp,X / zp,Y: +1 index cycle -- source: GENAI
+                                next_state <= S_MEM;
+                            else
+                                next_state <= S_NAP;
+                            end if;
                         when MODE_ABS | MODE_ABS_X | MODE_ABS_Y => -- LDA $1234, STA $1234,X...
                             AD_we   <= '1';             -- latch the low byte into AD
                             ad_sel <= AD_LO;
@@ -611,7 +659,11 @@ begin
                             AD_we <= '1';
                             ad_sel <= AD_ZP;
                             pc_inc <= '1';
-                            next_state <= S_TARGET_1;
+                            if addr_mode = MODE_IND_X then -- ($nn,X): +1 index cycle -- source: GENAI
+                                next_state <= S_NAP;
+                            else
+                                next_state <= S_TARGET_1;
+                            end if;
                         when others =>
                             next_state <= S_HALT;     -- not built yet
                     end case;               
@@ -653,12 +705,31 @@ begin
                 end if;
 
             when S_MEM =>                             -- operand access at the address in AD
-                addr_sel     <= ADDR_AD;              -- data_in = mem[AD]
-                registers_we <= '1';                  -- loads/ALU ops write dest; also updates P
-                if selectDest = SEL_MEM then
-                    mem_we <= '1';                    -- stores and read-modify-write (ASL, INC...)
+                addr_sel <= ADDR_AD;
+                if is_rmw = '1' then                  -- RMW split into 3 bus cycles -- source: GENAI
+                    DL_we      <= '1';                -- RMW cycle 1: read the value into DL
+                    next_state <= S_RMW_NAP;
+                else
+                    registers_we <= '1';              -- loads/ALU ops write dest; also updates P
+                    if selectDest = SEL_MEM then
+                        mem_we <= '1';                -- stores
+                    end if;
+                    next_state <= S_FETCH;
                 end if;
-                next_state <= S_FETCH;
+
+            when S_RMW_NAP =>                       -- RMW cycle 2: write the old value back -- source: GENAI
+                addr_sel   <= ADDR_AD;
+                dout_load  <= DOUT_DL;
+                mem_we     <= '1';
+                next_state <= S_RMW_WRITE;
+
+            when S_RMW_WRITE =>                       -- RMW cycle 3: write the new value, set flags -- source: GENAI
+                addr_sel     <= ADDR_AD;
+                mem_from_dl  <= '1';                  -- ALU operand = DL, the bus is writing
+                dout_load    <= DOUT_ALU;
+                mem_we       <= '1';
+                registers_we <= '1';                  -- dest = SEL_MEM, so this only writes P
+                next_state   <= S_FETCH;
 
             when S_FETCH_BYTE =>                    -- high byte of an absolute address is on data_in
                 if op_type = OP_JMP and addr_mode = MODE_INDIRECT then
@@ -672,10 +743,16 @@ begin
                     next_state <= S_FETCH;
                 else
                     AD_we   <= '1';                   -- AD <= {data_in, AD low} + X/Y
-                    ad_sel <= AD_HI;
+                    ad_sel  <= AD_HI;
                     pc_inc  <= '1';                   -- step past the high byte
-                    next_state <= S_MEM;
+                    if (addr_mode = MODE_ABS_X or addr_mode = MODE_ABS_Y) and   -- source: GENAI
+                       (is_store = '1' or is_rmw = '1' or index_carry = '1') then
+                        next_state <= S_NAP;        -- fix-up cycle
+                    else
+                        next_state <= S_MEM;
+                    end if;
                 end if;
+                
             when S_BRANCH =>
                 pc_branch <= '1';                      
                 if page_crossed = '1' then   -- the 6502 is programmed with 8 bit adders. In this code addition happens in a 16 bit register
@@ -744,11 +821,14 @@ begin
                 next_state <= S_TARGET_2;
             when S_TARGET_2 =>
                 if addr_mode = MODE_IND_X or addr_mode = MODE_IND_Y then
-                    -- pointer high byte: AD <= data_in : DL (+ Y)
-                    addr_sel   <= ADDR_AD_INC;
-                    AD_we      <= '1';
-                    ad_sel    <= AD_IND;
-                    next_state <= S_MEM;
+                    addr_sel <= ADDR_AD_INC;
+                    AD_we    <= '1';
+                    ad_sel   <= AD_IND;
+                    if addr_mode = MODE_IND_Y and (is_store = '1' or index_carry = '1') then -- source: GENAI
+                        next_state <= S_NAP;        -- fix-up cycle
+                    else
+                        next_state <= S_MEM;
+                    end if;
                 elsif op_type = OP_JSR then
                     addr_sel   <= ADDR_PC;
                     PC_ji      <= '1';
@@ -783,7 +863,13 @@ begin
                     SP_pull <= '1';
                     next_state <= S_PULL;
                 end if;
-                
+            when S_NAP =>                             -- extra cycle: read AD, discard it -- source: GENAI
+                addr_sel <= ADDR_AD;
+                if addr_mode = MODE_IND_X then
+                    next_state <= S_TARGET_1;
+                else
+                    next_state <= S_MEM;
+                end if;    
             when S_HALT =>
                 null; -- trapped forever
 
@@ -811,8 +897,8 @@ begin
         RST_we       <= '0';
         take_nmi     <= '0';
         nmi_done     <= '0';
-        take_irq <= '0';
-        irq_done <= '0';
+        take_irq     <= '0';
+        irq_done     <= '0';
     end if;
     
     if reset = '1' then
