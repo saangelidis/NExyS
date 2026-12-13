@@ -28,7 +28,7 @@ architecture Behavioral of cpu_top is
     signal invert_B : std_logic;    
     signal carry_select : carry_sel_t;
     signal update_nz, update_c, update_v, bit_test : std_logic;
-    
+    signal y_inc : unsigned(7 downto 0);
     --------------------------------
     signal take_branch : std_logic;
     signal branch_target : std_logic_vector(15 downto 0);
@@ -57,8 +57,8 @@ architecture Behavioral of cpu_top is
     signal RST_in, RST_out : std_logic;
     
     
-    type ad_load_t is (AD_ZP, AD_LO, AD_HI);
-    signal ad_load : ad_load_t;
+    type ad_sel_t is (AD_ZP, AD_LO, AD_HI, AD_IND);
+    signal ad_sel : ad_sel_t;
     signal index_val : std_logic_vector(7 downto 0);   -- X or Y for indexed modes, 0 otherwise    
     signal registers_we : std_logic;
     
@@ -106,14 +106,15 @@ architecture Behavioral of cpu_top is
         );
     signal state, next_state : state_t;
     
-    signal nmi_prev, nmi_pending, is_nmi, take_nmi, nmi_done : std_logic; -- source: genAI
-        
+    signal nmi_prev, nmi_pending, is_nmi, take_nmi, nmi_done: std_logic; -- source: genAI
+    signal irq_line, is_irq, take_irq, irq_done : std_logic;
+         
     begin
     INP <= '0'; 
     RST_in <= reset;
     
     
-    IR_in <= x"00" when take_nmi = '1' else data_in;
+    IR_in <= x"00" when take_nmi = '1' or take_irq = '1' else data_in;
     
     
     RST_latch : entity work.bit_latch
@@ -123,14 +124,6 @@ architecture Behavioral of cpu_top is
         clk => clk,
         value_out => rst_out
     );
-    
---    is_IRQ : entity work.bit_latch
---    port map(
---        value_in => NMI_in,
---        write_enable => nmi_we,
---        clk => clk,
---        value_out => NMI_out
---    );
     
     -- accumulator --
     A : entity work.byte_register
@@ -213,16 +206,19 @@ architecture Behavioral of cpu_top is
     
     DL_in <= data_in;
                 
-    index_val <= Xreg_out when addr_mode = MODE_ZP_X or addr_mode = MODE_ABS_X else
+    index_val <= Xreg_out when addr_mode = MODE_ZP_X or addr_mode = MODE_ABS_X or addr_mode = MODE_IND_X else
                  Yreg_out when addr_mode = MODE_ZP_Y or addr_mode = MODE_ABS_Y else
                  x"00";
-
-    with ad_load select
-        AD_in <= x"00" & std_logic_vector(unsigned(data_in) + unsigned(index_val))   when AD_ZP,  -- 8-bit add: wraps inside page zero
+         
+    y_inc <= unsigned(Yreg_out) when addr_mode = MODE_IND_Y else "00000000";
+    
+    with ad_sel select
+        AD_in <= x"00" & std_logic_vector(unsigned(data_in) + unsigned(index_val))  when AD_ZP,  -- 8-bit add: wraps inside page zero
                  AD_out(15 downto 8) & data_in                                      when AD_LO,  -- absolute: low byte
                  std_logic_vector(unsigned(data_in & AD_out(7 downto 0))
-                                  + resize(unsigned(index_val), 16))                when AD_HI;  -- absolute: high byte, 16-bit add carries into the page
-
+                                  + resize(unsigned(index_val), 16))                when AD_HI,  -- absolute: high byte, 16-bit add carries into the page
+                 std_logic_vector(unsigned(data_in & DL_out) + resize(y_inc, 16))   when AD_IND;
+    
     ALU : entity work.alu
     port map(
     ALU_Control => ALUControl_Wire,      
@@ -490,6 +486,25 @@ begin
     end if;
 end process;
 
+-- IRQ: level-sensitive request, IRQ-in-progress flag -- SOURCE: genAI
+irq_flags : process (clk)
+begin
+    if rising_edge(clk) then
+        if reset = '1' then
+            irq_line <= '1';
+            is_irq   <= '0';
+        elsif ce = '1' then
+            irq_line <= irq_n;                       -- sample the pin once per CPU cycle
+
+            if take_irq = '1' then                   -- IRQ taken in S_FETCH
+                is_irq <= '1';
+            elsif irq_done = '1' then                -- IRQ vector loaded: sequence finished
+                is_irq <= '0';
+            end if;
+        end if;
+    end if;
+end process;
+
 -- for control FSM
 state_reg : process (clk)
 begin
@@ -502,7 +517,7 @@ begin
     end if;
 end process;
 
-control : process (state, op_type, addr_mode, selectDest, reset, ce, take_branch, page_crossed, rst_out, nmi_pending, is_nmi)
+control : process (state, op_type, addr_mode, selectDest, reset, ce, take_branch, page_crossed, rst_out, nmi_pending, is_nmi, irq_line, is_irq, P_out)
 begin
 -- defaults --
     DL_we <= '0';
@@ -511,7 +526,7 @@ begin
     registers_we <= '0';
     mem_we <= '0';
     AD_we <= '0';
-    ad_load <= AD_ZP;
+    ad_sel <= AD_ZP;
     pc_load <= '0';
     addr_sel <= ADDR_PC;
     next_state <= state;
@@ -526,6 +541,8 @@ begin
     rst_we <= '0';
     take_nmi <= '0';
     nmi_done <= '0';
+    take_irq <= '0';
+    irq_done <= '0';
     
     if reset = '0' then
         case state is
@@ -551,6 +568,9 @@ begin
                 elsif is_nmi = '1' then
                     vec_sel <= NMI;
                     nmi_done <= '1'; -- signal the NMI is complete
+                elsif is_irq = '1' then
+                    vec_sel <= IRQ_BRK;
+                    irq_done <= '1';
                 elsif op_type = OP_BRK then
                     vec_sel <= IRQ_BRK;
                 end if;
@@ -559,7 +579,9 @@ begin
                 IR_we <= '1';        -- grab the opcode from the bus
                 next_state <= S_EXECUTE;
                 if nmi_pending = '1' then
-                    take_nmi <= '1';           
+                    take_nmi <= '1';
+                elsif irq_line = '0' and P_out(2) = '0' then
+                    take_irq <= '1';           
                 else
                     pc_inc <= '1';
                 end if;                 
@@ -577,19 +599,24 @@ begin
                             next_state <= S_FETCH;
                         when MODE_ZP | MODE_ZP_X | MODE_ZP_Y =>   -- LDA $10, STA $10,X, LDX $10,Y...
                             AD_we   <= '1';             -- latch $00nn (+X/Y) into AD
-                            ad_load <= AD_ZP;
+                            ad_sel <= AD_ZP;
                             pc_inc  <= '1';             -- step past the operand byte
                             next_state <= S_MEM;
                         when MODE_ABS | MODE_ABS_X | MODE_ABS_Y => -- LDA $1234, STA $1234,X...
                             AD_we   <= '1';             -- latch the low byte into AD
-                            ad_load <= AD_LO;
+                            ad_sel <= AD_LO;
                             pc_inc  <= '1';
                             next_state <= S_FETCH_BYTE;                     
+                        when MODE_IND_X | MODE_IND_Y =>
+                            AD_we <= '1';
+                            ad_sel <= AD_ZP;
+                            pc_inc <= '1';
+                            next_state <= S_TARGET_1;
                         when others =>
                             next_state <= S_HALT;     -- not built yet
                     end case;               
                 elsif op_type = OP_BRK then
-                    if is_NMI = '0' then
+                    if is_NMI = '0' and is_IRQ = '0' then
                         pc_inc <= '1'; -- read padding byte
                     end if;
                     next_state <= S_STACK;                
@@ -605,12 +632,12 @@ begin
                     end if;
                 elsif op_type = OP_JMP and addr_mode = MODE_ABS then  -- JMP $nnnn
                     AD_we   <= '1';                   -- latch the low byte of the target
-                    ad_load <= AD_LO;
+                    ad_sel <= AD_LO;
                     pc_inc  <= '1';
                     next_state <= S_FETCH_BYTE;
                 elsif op_type = OP_JMP and addr_mode = MODE_INDIRECT then -- JMP ($NNNN)
                     AD_we   <= '1';                   
-                    ad_load <= AD_LO;
+                    ad_sel <= AD_LO;
                     pc_inc  <= '1';
                     next_state <= S_FETCH_BYTE;
                 elsif op_type = OP_PUSH or op_type = OP_PULL then
@@ -636,7 +663,7 @@ begin
             when S_FETCH_BYTE =>                    -- high byte of an absolute address is on data_in
                 if op_type = OP_JMP and addr_mode = MODE_INDIRECT then
                     AD_we   <= '1';                   
-                    ad_load <= AD_HI;
+                    ad_sel <= AD_HI;
                     -- has the address --
                     pc_inc  <= '1';                   
                     next_state <= S_TARGET_1;
@@ -645,7 +672,7 @@ begin
                     next_state <= S_FETCH;
                 else
                     AD_we   <= '1';                   -- AD <= {data_in, AD low} + X/Y
-                    ad_load <= AD_HI;
+                    ad_sel <= AD_HI;
                     pc_inc  <= '1';                   -- step past the high byte
                     next_state <= S_MEM;
                 end if;
@@ -716,22 +743,34 @@ begin
                 DL_we <= '1'; -- low byte in here
                 next_state <= S_TARGET_2;
             when S_TARGET_2 =>
-                PC_ji <= '1'; -- new high byte from data bus + low byte from Data Latch register
-                next_state <= S_FETCH;    -- JSR, RTI
-                if op_type = OP_JSR then
-                    addr_sel <= ADDR_PC;
+                if addr_mode = MODE_IND_X or addr_mode = MODE_IND_Y then
+                    -- pointer high byte: AD <= data_in : DL (+ Y)
+                    addr_sel   <= ADDR_AD_INC;
+                    AD_we      <= '1';
+                    ad_sel    <= AD_IND;
+                    next_state <= S_MEM;
+                elsif op_type = OP_JSR then
+                    addr_sel   <= ADDR_PC;
+                    PC_ji      <= '1';
+                    next_state <= S_FETCH;
                 elsif op_type = OP_RTS then
-                    addr_sel <= ADDR_STACK;
+                    addr_sel   <= ADDR_STACK;
+                    PC_ji      <= '1';
                     next_state <= S_LOITER;
                 elsif op_type = OP_RTI then
-                    addr_sel <= ADDR_STACK;
+                    addr_sel   <= ADDR_STACK;
+                    PC_ji      <= '1';
+                    next_state <= S_FETCH;
                 else
-                    addr_sel <= ADDR_AD_INC;
+                    -- JMP ($nnnn): high byte of the target
+                    addr_sel   <= ADDR_AD_INC;
+                    PC_ji      <= '1';
+                    next_state <= S_FETCH;
                 end if;
             when S_VECTOR =>
                 addr_sel <= ADDR_STACK;
                 if op_type = OP_BRK then
-                    if is_nmi = '0' then
+                    if is_nmi = '0' and is_irq = '0' then
                         dout_load <= DOUT_P;
                     else
                         dout_load <= DOUT_P_INT;
@@ -772,6 +811,8 @@ begin
         RST_we       <= '0';
         take_nmi     <= '0';
         nmi_done     <= '0';
+        take_irq <= '0';
+        irq_done <= '0';
     end if;
     
     if reset = '1' then

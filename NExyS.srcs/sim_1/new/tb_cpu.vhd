@@ -1,12 +1,12 @@
 ----------------------------------------------------------------------------------
 -- tb_cpu_full: self-checking test of everything cpu_top implements so far
 --
--- Runs a 2133-byte test program (see tb_cpu_full_program.lst for the
+-- Runs a 2652-byte test program (see tb_cpu_full_program.lst for the
 -- assembly with addresses) from a 64 KB memory, then checks:
 --   1. reset: the first bus addresses after reset are $FFFC, $FFFD, $8000
---   2. 209 result bytes the program stored ($0200-$02FF and $0700-$07FF),
---      covering all 135 opcodes implemented so far: every official opcode
---      except the 16 ($nn,X) / ($nn),Y ones
+--   2. 245 result bytes the program stored ($0200-$02FF and $0700-$07FF),
+--      covering all 151 official opcodes, including ($nn,X) / ($nn),Y with
+--      zero-page wrap and page-cross cases ($0290-$02A9)
 --   3. 12 cycle counts, measured between marker stores to $03xx, for the
 --      instructions whose timing cpu_top already matches (branches, JMP, stack,
 --      JSR/RTS, BRK/RTI, non-indexed loads/stores)
@@ -16,25 +16,36 @@
 --      none while nmi_n is held low, each reading the vector at $FFFA; the
 --      handler stores the pushed P (B = 0), the pushed PC and P inside it
 --      ($0280-$0287), the main program stores Y and the NMI count ($0288-$028B)
+--   7. IRQ: writes to $4002 / $4003 pull irq_n low / release it. One IRQ is
+--      taken with I = 0, then irq_n is held low with I = 1 (must be ignored)
+--      and the IRQ is taken after CLI. The handler (dispatched from the shared
+--      $FFFE handler by the pushed B bit) stores the pushed P (B = 0), PC and
+--      P inside it ($02B0-$02B4) and releases irq_n; the main program stores Y
+--      and the IRQ count ($02B5-$02B9). $FFFE must be read 3 times (BRK + 2 IRQs).
+--   6. cycle-accuracy targets: indexed, read-modify-write and indirect modes
+--      whose real 6502 timing cpu_top does not match yet. Mismatches print
+--      "TODO timing ..." notes and a count; they are NOT failures.
 -- Expected values come from a 6502 reference model, not from cpu_top.
 --
 -- Run: set tb_cpu_full as simulation top, then "Run All". The Tcl console
 -- prints one line per failure and a summary; a pass ends with
--- "ALL TESTS PASSED". If the CPU never reaches the end ($8443) within the
+-- "ALL TESTS PASSED". If the CPU never reaches the end ($8616) within the
 -- time limit, the test reports the last address it saw.
+--
+-- source: dr. claude
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
- 
+
 entity tb_cpu_full is
 end tb_cpu_full;
- 
+
 architecture sim of tb_cpu_full is
- 
-    constant DONE_ADDR  : natural := 16#8443#;
+
+    constant DONE_ADDR  : natural := 16#8616#;
     constant MAX_CYCLES : natural := 20000;
- 
+
     type mem_t is array (0 to 65535) of std_logic_vector(7 downto 0);
     signal mem : mem_t := (
         16#8000# => x"A2",
@@ -1056,81 +1067,548 @@ architecture sim of tb_cpu_full is
         16#83F8# => x"8E",
         16#83F9# => x"72",
         16#83FA# => x"02",
-        16#83FB# => x"78",
-        16#83FC# => x"A2",
-        16#83FD# => x"FF",
-        16#83FE# => x"9A",
+        16#83FB# => x"A9",
+        16#83FC# => x"50",
+        16#83FD# => x"85",
+        16#83FE# => x"70",
         16#83FF# => x"A9",
-        16#8400# => x"00",
+        16#8400# => x"05",
         16#8401# => x"85",
-        16#8402# => x"60",
-        16#8403# => x"A0",
-        16#8404# => x"00",
-        16#8405# => x"8D",
-        16#8406# => x"00",
-        16#8407# => x"40",
-        16#8408# => x"C8",
-        16#8409# => x"C8",
-        16#840A# => x"C8",
-        16#840B# => x"C8",
-        16#840C# => x"C8",
-        16#840D# => x"C8",
-        16#840E# => x"C8",
-        16#840F# => x"C8",
-        16#8410# => x"8C",
-        16#8411# => x"88",
-        16#8412# => x"02",
-        16#8413# => x"A2",
-        16#8414# => x"10",
-        16#8415# => x"CA",
-        16#8416# => x"D0",
-        16#8417# => x"FD",
-        16#8418# => x"A5",
-        16#8419# => x"60",
-        16#841A# => x"8D",
-        16#841B# => x"89",
-        16#841C# => x"02",
+        16#8402# => x"71",
+        16#8403# => x"A9",
+        16#8404# => x"40",
+        16#8405# => x"85",
+        16#8406# => x"76",
+        16#8407# => x"A9",
+        16#8408# => x"05",
+        16#8409# => x"85",
+        16#840A# => x"77",
+        16#840B# => x"A2",
+        16#840C# => x"04",
+        16#840D# => x"A0",
+        16#840E# => x"10",
+        16#840F# => x"A9",
+        16#8410# => x"C3",
+        16#8411# => x"8D",
+        16#8412# => x"50",
+        16#8413# => x"05",
+        16#8414# => x"A9",
+        16#8415# => x"00",
+        16#8416# => x"A1",
+        16#8417# => x"6C",
+        16#8418# => x"8D",
+        16#8419# => x"90",
+        16#841A# => x"02",
+        16#841B# => x"08",
+        16#841C# => x"68",
         16#841D# => x"8D",
-        16#841E# => x"01",
-        16#841F# => x"40",
-        16#8420# => x"EA",
-        16#8421# => x"EA",
-        16#8422# => x"8D",
-        16#8423# => x"00",
-        16#8424# => x"40",
-        16#8425# => x"C8",
-        16#8426# => x"C8",
-        16#8427# => x"C8",
-        16#8428# => x"C8",
-        16#8429# => x"C8",
-        16#842A# => x"C8",
-        16#842B# => x"C8",
-        16#842C# => x"C8",
-        16#842D# => x"8C",
-        16#842E# => x"8A",
-        16#842F# => x"02",
+        16#841E# => x"91",
+        16#841F# => x"02",
+        16#8420# => x"A9",
+        16#8421# => x"00",
+        16#8422# => x"B1",
+        16#8423# => x"76",
+        16#8424# => x"8D",
+        16#8425# => x"92",
+        16#8426# => x"02",
+        16#8427# => x"A9",
+        16#8428# => x"0F",
+        16#8429# => x"8D",
+        16#842A# => x"50",
+        16#842B# => x"05",
+        16#842C# => x"A9",
+        16#842D# => x"F0",
+        16#842E# => x"01",
+        16#842F# => x"6C",
         16#8430# => x"8D",
-        16#8431# => x"01",
-        16#8432# => x"40",
-        16#8433# => x"A2",
-        16#8434# => x"10",
-        16#8435# => x"CA",
-        16#8436# => x"D0",
-        16#8437# => x"FD",
-        16#8438# => x"A5",
-        16#8439# => x"60",
-        16#843A# => x"8D",
-        16#843B# => x"8B",
-        16#843C# => x"02",
-        16#843D# => x"78",
-        16#843E# => x"A9",
-        16#843F# => x"A5",
-        16#8440# => x"8D",
-        16#8441# => x"FF",
-        16#8442# => x"02",
-        16#8443# => x"4C",
-        16#8444# => x"43",
-        16#8445# => x"84",
+        16#8431# => x"93",
+        16#8432# => x"02",
+        16#8433# => x"A9",
+        16#8434# => x"70",
+        16#8435# => x"11",
+        16#8436# => x"76",
+        16#8437# => x"8D",
+        16#8438# => x"94",
+        16#8439# => x"02",
+        16#843A# => x"A9",
+        16#843B# => x"3C",
+        16#843C# => x"8D",
+        16#843D# => x"50",
+        16#843E# => x"05",
+        16#843F# => x"A9",
+        16#8440# => x"F0",
+        16#8441# => x"21",
+        16#8442# => x"6C",
+        16#8443# => x"8D",
+        16#8444# => x"95",
+        16#8445# => x"02",
+        16#8446# => x"A9",
+        16#8447# => x"0F",
+        16#8448# => x"31",
+        16#8449# => x"76",
+        16#844A# => x"8D",
+        16#844B# => x"96",
+        16#844C# => x"02",
+        16#844D# => x"A9",
+        16#844E# => x"FF",
+        16#844F# => x"8D",
+        16#8450# => x"50",
+        16#8451# => x"05",
+        16#8452# => x"A9",
+        16#8453# => x"5A",
+        16#8454# => x"41",
+        16#8455# => x"6C",
+        16#8456# => x"8D",
+        16#8457# => x"97",
+        16#8458# => x"02",
+        16#8459# => x"A9",
+        16#845A# => x"00",
+        16#845B# => x"51",
+        16#845C# => x"76",
+        16#845D# => x"8D",
+        16#845E# => x"98",
+        16#845F# => x"02",
+        16#8460# => x"A9",
+        16#8461# => x"70",
+        16#8462# => x"8D",
+        16#8463# => x"50",
+        16#8464# => x"05",
+        16#8465# => x"18",
+        16#8466# => x"A9",
+        16#8467# => x"20",
+        16#8468# => x"61",
+        16#8469# => x"6C",
+        16#846A# => x"8D",
+        16#846B# => x"99",
+        16#846C# => x"02",
+        16#846D# => x"08",
+        16#846E# => x"68",
+        16#846F# => x"8D",
+        16#8470# => x"9A",
+        16#8471# => x"02",
+        16#8472# => x"38",
+        16#8473# => x"A9",
+        16#8474# => x"95",
+        16#8475# => x"71",
+        16#8476# => x"76",
+        16#8477# => x"8D",
+        16#8478# => x"9B",
+        16#8479# => x"02",
+        16#847A# => x"08",
+        16#847B# => x"68",
+        16#847C# => x"8D",
+        16#847D# => x"9C",
+        16#847E# => x"02",
+        16#847F# => x"A9",
+        16#8480# => x"30",
+        16#8481# => x"8D",
+        16#8482# => x"50",
+        16#8483# => x"05",
+        16#8484# => x"38",
+        16#8485# => x"A9",
+        16#8486# => x"50",
+        16#8487# => x"E1",
+        16#8488# => x"6C",
+        16#8489# => x"8D",
+        16#848A# => x"9D",
+        16#848B# => x"02",
+        16#848C# => x"18",
+        16#848D# => x"A9",
+        16#848E# => x"20",
+        16#848F# => x"F1",
+        16#8490# => x"76",
+        16#8491# => x"8D",
+        16#8492# => x"9E",
+        16#8493# => x"02",
+        16#8494# => x"08",
+        16#8495# => x"68",
+        16#8496# => x"8D",
+        16#8497# => x"9F",
+        16#8498# => x"02",
+        16#8499# => x"A9",
+        16#849A# => x"40",
+        16#849B# => x"8D",
+        16#849C# => x"50",
+        16#849D# => x"05",
+        16#849E# => x"A9",
+        16#849F# => x"40",
+        16#84A0# => x"C1",
+        16#84A1# => x"6C",
+        16#84A2# => x"08",
+        16#84A3# => x"68",
+        16#84A4# => x"8D",
+        16#84A5# => x"A0",
+        16#84A6# => x"02",
+        16#84A7# => x"A9",
+        16#84A8# => x"10",
+        16#84A9# => x"D1",
+        16#84AA# => x"76",
+        16#84AB# => x"08",
+        16#84AC# => x"68",
+        16#84AD# => x"8D",
+        16#84AE# => x"A1",
+        16#84AF# => x"02",
+        16#84B0# => x"A9",
+        16#84B1# => x"5A",
+        16#84B2# => x"81",
+        16#84B3# => x"6C",
+        16#84B4# => x"AD",
+        16#84B5# => x"50",
+        16#84B6# => x"05",
+        16#84B7# => x"8D",
+        16#84B8# => x"A2",
+        16#84B9# => x"02",
+        16#84BA# => x"A9",
+        16#84BB# => x"A5",
+        16#84BC# => x"91",
+        16#84BD# => x"76",
+        16#84BE# => x"AD",
+        16#84BF# => x"50",
+        16#84C0# => x"05",
+        16#84C1# => x"8D",
+        16#84C2# => x"A3",
+        16#84C3# => x"02",
+        16#84C4# => x"A9",
+        16#84C5# => x"77",
+        16#84C6# => x"8D",
+        16#84C7# => x"50",
+        16#84C8# => x"05",
+        16#84C9# => x"A2",
+        16#84CA# => x"85",
+        16#84CB# => x"A1",
+        16#84CC# => x"EB",
+        16#84CD# => x"8D",
+        16#84CE# => x"A4",
+        16#84CF# => x"02",
+        16#84D0# => x"A9",
+        16#84D1# => x"4E",
+        16#84D2# => x"81",
+        16#84D3# => x"EB",
+        16#84D4# => x"AD",
+        16#84D5# => x"50",
+        16#84D6# => x"05",
+        16#84D7# => x"8D",
+        16#84D8# => x"A5",
+        16#84D9# => x"02",
+        16#84DA# => x"A9",
+        16#84DB# => x"60",
+        16#84DC# => x"85",
+        16#84DD# => x"FF",
+        16#84DE# => x"A9",
+        16#84DF# => x"05",
+        16#84E0# => x"85",
+        16#84E1# => x"00",
+        16#84E2# => x"A9",
+        16#84E3# => x"99",
+        16#84E4# => x"8D",
+        16#84E5# => x"60",
+        16#84E6# => x"05",
+        16#84E7# => x"A9",
+        16#84E8# => x"66",
+        16#84E9# => x"8D",
+        16#84EA# => x"61",
+        16#84EB# => x"05",
+        16#84EC# => x"A2",
+        16#84ED# => x"00",
+        16#84EE# => x"A1",
+        16#84EF# => x"FF",
+        16#84F0# => x"8D",
+        16#84F1# => x"A6",
+        16#84F2# => x"02",
+        16#84F3# => x"A0",
+        16#84F4# => x"01",
+        16#84F5# => x"B1",
+        16#84F6# => x"FF",
+        16#84F7# => x"8D",
+        16#84F8# => x"A7",
+        16#84F9# => x"02",
+        16#84FA# => x"A9",
+        16#84FB# => x"F8",
+        16#84FC# => x"85",
+        16#84FD# => x"78",
+        16#84FE# => x"A9",
+        16#84FF# => x"05",
+        16#8500# => x"85",
+        16#8501# => x"79",
+        16#8502# => x"A9",
+        16#8503# => x"3D",
+        16#8504# => x"8D",
+        16#8505# => x"08",
+        16#8506# => x"06",
+        16#8507# => x"A0",
+        16#8508# => x"10",
+        16#8509# => x"B1",
+        16#850A# => x"78",
+        16#850B# => x"8D",
+        16#850C# => x"A8",
+        16#850D# => x"02",
+        16#850E# => x"A9",
+        16#850F# => x"E7",
+        16#8510# => x"91",
+        16#8511# => x"78",
+        16#8512# => x"AD",
+        16#8513# => x"08",
+        16#8514# => x"06",
+        16#8515# => x"8D",
+        16#8516# => x"A9",
+        16#8517# => x"02",
+        16#8518# => x"A2",
+        16#8519# => x"04",
+        16#851A# => x"A0",
+        16#851B# => x"10",
+        16#851C# => x"8D",
+        16#851D# => x"20",
+        16#851E# => x"03",
+        16#851F# => x"B5",
+        16#8520# => x"10",
+        16#8521# => x"8D",
+        16#8522# => x"21",
+        16#8523# => x"03",
+        16#8524# => x"8D",
+        16#8525# => x"22",
+        16#8526# => x"03",
+        16#8527# => x"95",
+        16#8528# => x"10",
+        16#8529# => x"8D",
+        16#852A# => x"23",
+        16#852B# => x"03",
+        16#852C# => x"8D",
+        16#852D# => x"24",
+        16#852E# => x"03",
+        16#852F# => x"BD",
+        16#8530# => x"00",
+        16#8531# => x"06",
+        16#8532# => x"8D",
+        16#8533# => x"25",
+        16#8534# => x"03",
+        16#8535# => x"A2",
+        16#8536# => x"20",
+        16#8537# => x"8D",
+        16#8538# => x"26",
+        16#8539# => x"03",
+        16#853A# => x"BD",
+        16#853B# => x"F0",
+        16#853C# => x"05",
+        16#853D# => x"8D",
+        16#853E# => x"27",
+        16#853F# => x"03",
+        16#8540# => x"8D",
+        16#8541# => x"28",
+        16#8542# => x"03",
+        16#8543# => x"9D",
+        16#8544# => x"60",
+        16#8545# => x"05",
+        16#8546# => x"8D",
+        16#8547# => x"29",
+        16#8548# => x"03",
+        16#8549# => x"A2",
+        16#854A# => x"04",
+        16#854B# => x"8D",
+        16#854C# => x"2A",
+        16#854D# => x"03",
+        16#854E# => x"06",
+        16#854F# => x"10",
+        16#8550# => x"8D",
+        16#8551# => x"2B",
+        16#8552# => x"03",
+        16#8553# => x"8D",
+        16#8554# => x"2C",
+        16#8555# => x"03",
+        16#8556# => x"16",
+        16#8557# => x"10",
+        16#8558# => x"8D",
+        16#8559# => x"2D",
+        16#855A# => x"03",
+        16#855B# => x"8D",
+        16#855C# => x"2E",
+        16#855D# => x"03",
+        16#855E# => x"0E",
+        16#855F# => x"60",
+        16#8560# => x"05",
+        16#8561# => x"8D",
+        16#8562# => x"2F",
+        16#8563# => x"03",
+        16#8564# => x"8D",
+        16#8565# => x"30",
+        16#8566# => x"03",
+        16#8567# => x"1E",
+        16#8568# => x"60",
+        16#8569# => x"05",
+        16#856A# => x"8D",
+        16#856B# => x"31",
+        16#856C# => x"03",
+        16#856D# => x"8D",
+        16#856E# => x"32",
+        16#856F# => x"03",
+        16#8570# => x"A1",
+        16#8571# => x"6C",
+        16#8572# => x"8D",
+        16#8573# => x"33",
+        16#8574# => x"03",
+        16#8575# => x"8D",
+        16#8576# => x"34",
+        16#8577# => x"03",
+        16#8578# => x"81",
+        16#8579# => x"6C",
+        16#857A# => x"8D",
+        16#857B# => x"35",
+        16#857C# => x"03",
+        16#857D# => x"8D",
+        16#857E# => x"36",
+        16#857F# => x"03",
+        16#8580# => x"B1",
+        16#8581# => x"76",
+        16#8582# => x"8D",
+        16#8583# => x"37",
+        16#8584# => x"03",
+        16#8585# => x"8D",
+        16#8586# => x"38",
+        16#8587# => x"03",
+        16#8588# => x"B1",
+        16#8589# => x"78",
+        16#858A# => x"8D",
+        16#858B# => x"39",
+        16#858C# => x"03",
+        16#858D# => x"8D",
+        16#858E# => x"3A",
+        16#858F# => x"03",
+        16#8590# => x"91",
+        16#8591# => x"76",
+        16#8592# => x"8D",
+        16#8593# => x"3B",
+        16#8594# => x"03",
+        16#8595# => x"78",
+        16#8596# => x"A2",
+        16#8597# => x"FF",
+        16#8598# => x"9A",
+        16#8599# => x"A9",
+        16#859A# => x"00",
+        16#859B# => x"85",
+        16#859C# => x"60",
+        16#859D# => x"A0",
+        16#859E# => x"00",
+        16#859F# => x"8D",
+        16#85A0# => x"00",
+        16#85A1# => x"40",
+        16#85A2# => x"C8",
+        16#85A3# => x"C8",
+        16#85A4# => x"C8",
+        16#85A5# => x"C8",
+        16#85A6# => x"C8",
+        16#85A7# => x"C8",
+        16#85A8# => x"C8",
+        16#85A9# => x"C8",
+        16#85AA# => x"8C",
+        16#85AB# => x"88",
+        16#85AC# => x"02",
+        16#85AD# => x"A2",
+        16#85AE# => x"10",
+        16#85AF# => x"CA",
+        16#85B0# => x"D0",
+        16#85B1# => x"FD",
+        16#85B2# => x"A5",
+        16#85B3# => x"60",
+        16#85B4# => x"8D",
+        16#85B5# => x"89",
+        16#85B6# => x"02",
+        16#85B7# => x"8D",
+        16#85B8# => x"01",
+        16#85B9# => x"40",
+        16#85BA# => x"EA",
+        16#85BB# => x"EA",
+        16#85BC# => x"8D",
+        16#85BD# => x"00",
+        16#85BE# => x"40",
+        16#85BF# => x"C8",
+        16#85C0# => x"C8",
+        16#85C1# => x"C8",
+        16#85C2# => x"C8",
+        16#85C3# => x"C8",
+        16#85C4# => x"C8",
+        16#85C5# => x"C8",
+        16#85C6# => x"C8",
+        16#85C7# => x"8C",
+        16#85C8# => x"8A",
+        16#85C9# => x"02",
+        16#85CA# => x"8D",
+        16#85CB# => x"01",
+        16#85CC# => x"40",
+        16#85CD# => x"A2",
+        16#85CE# => x"10",
+        16#85CF# => x"CA",
+        16#85D0# => x"D0",
+        16#85D1# => x"FD",
+        16#85D2# => x"A5",
+        16#85D3# => x"60",
+        16#85D4# => x"8D",
+        16#85D5# => x"8B",
+        16#85D6# => x"02",
+        16#85D7# => x"58",
+        16#85D8# => x"A9",
+        16#85D9# => x"00",
+        16#85DA# => x"85",
+        16#85DB# => x"61",
+        16#85DC# => x"A0",
+        16#85DD# => x"00",
+        16#85DE# => x"8D",
+        16#85DF# => x"02",
+        16#85E0# => x"40",
+        16#85E1# => x"C8",
+        16#85E2# => x"C8",
+        16#85E3# => x"C8",
+        16#85E4# => x"C8",
+        16#85E5# => x"C8",
+        16#85E6# => x"C8",
+        16#85E7# => x"C8",
+        16#85E8# => x"C8",
+        16#85E9# => x"8C",
+        16#85EA# => x"B5",
+        16#85EB# => x"02",
+        16#85EC# => x"A5",
+        16#85ED# => x"61",
+        16#85EE# => x"8D",
+        16#85EF# => x"B6",
+        16#85F0# => x"02",
+        16#85F1# => x"78",
+        16#85F2# => x"8D",
+        16#85F3# => x"02",
+        16#85F4# => x"40",
+        16#85F5# => x"A2",
+        16#85F6# => x"10",
+        16#85F7# => x"CA",
+        16#85F8# => x"D0",
+        16#85F9# => x"FD",
+        16#85FA# => x"A5",
+        16#85FB# => x"61",
+        16#85FC# => x"8D",
+        16#85FD# => x"B7",
+        16#85FE# => x"02",
+        16#85FF# => x"58",
+        16#8600# => x"C8",
+        16#8601# => x"C8",
+        16#8602# => x"C8",
+        16#8603# => x"C8",
+        16#8604# => x"C8",
+        16#8605# => x"C8",
+        16#8606# => x"C8",
+        16#8607# => x"C8",
+        16#8608# => x"8C",
+        16#8609# => x"B8",
+        16#860A# => x"02",
+        16#860B# => x"A5",
+        16#860C# => x"61",
+        16#860D# => x"8D",
+        16#860E# => x"B9",
+        16#860F# => x"02",
+        16#8610# => x"78",
+        16#8611# => x"A9",
+        16#8612# => x"A5",
+        16#8613# => x"8D",
+        16#8614# => x"FF",
+        16#8615# => x"02",
+        16#8616# => x"4C",
+        16#8617# => x"16",
+        16#8618# => x"86",
         16#86F3# => x"38",
         16#86F4# => x"8D",
         16#86F5# => x"10",
@@ -1199,35 +1677,45 @@ architecture sim of tb_cpu_full is
         16#8F04# => x"BD",
         16#8F05# => x"01",
         16#8F06# => x"01",
-        16#8F07# => x"8D",
-        16#8F08# => x"73",
-        16#8F09# => x"02",
-        16#8F0A# => x"BD",
-        16#8F0B# => x"02",
-        16#8F0C# => x"01",
-        16#8F0D# => x"8D",
-        16#8F0E# => x"74",
-        16#8F0F# => x"02",
-        16#8F10# => x"BD",
-        16#8F11# => x"03",
-        16#8F12# => x"01",
-        16#8F13# => x"8D",
-        16#8F14# => x"75",
+        16#8F07# => x"29",
+        16#8F08# => x"10",
+        16#8F09# => x"D0",
+        16#8F0A# => x"03",
+        16#8F0B# => x"4C",
+        16#8F0C# => x"60",
+        16#8F0D# => x"90",
+        16#8F0E# => x"BD",
+        16#8F0F# => x"01",
+        16#8F10# => x"01",
+        16#8F11# => x"8D",
+        16#8F12# => x"73",
+        16#8F13# => x"02",
+        16#8F14# => x"BD",
         16#8F15# => x"02",
-        16#8F16# => x"08",
-        16#8F17# => x"68",
-        16#8F18# => x"8D",
-        16#8F19# => x"76",
-        16#8F1A# => x"02",
-        16#8F1B# => x"8E",
-        16#8F1C# => x"77",
-        16#8F1D# => x"02",
-        16#8F1E# => x"A0",
-        16#8F1F# => x"5C",
-        16#8F20# => x"8D",
-        16#8F21# => x"17",
-        16#8F22# => x"03",
-        16#8F23# => x"40",
+        16#8F16# => x"01",
+        16#8F17# => x"8D",
+        16#8F18# => x"74",
+        16#8F19# => x"02",
+        16#8F1A# => x"BD",
+        16#8F1B# => x"03",
+        16#8F1C# => x"01",
+        16#8F1D# => x"8D",
+        16#8F1E# => x"75",
+        16#8F1F# => x"02",
+        16#8F20# => x"08",
+        16#8F21# => x"68",
+        16#8F22# => x"8D",
+        16#8F23# => x"76",
+        16#8F24# => x"02",
+        16#8F25# => x"8E",
+        16#8F26# => x"77",
+        16#8F27# => x"02",
+        16#8F28# => x"A0",
+        16#8F29# => x"5C",
+        16#8F2A# => x"8D",
+        16#8F2B# => x"17",
+        16#8F2C# => x"03",
+        16#8F2D# => x"40",
         16#9000# => x"48",
         16#9001# => x"A5",
         16#9002# => x"60",
@@ -1286,6 +1774,48 @@ architecture sim of tb_cpu_full is
         16#9037# => x"60",
         16#9038# => x"68",
         16#9039# => x"40",
+        16#9060# => x"A5",
+        16#9061# => x"61",
+        16#9062# => x"D0",
+        16#9063# => x"1A",
+        16#9064# => x"BD",
+        16#9065# => x"01",
+        16#9066# => x"01",
+        16#9067# => x"8D",
+        16#9068# => x"B0",
+        16#9069# => x"02",
+        16#906A# => x"BD",
+        16#906B# => x"02",
+        16#906C# => x"01",
+        16#906D# => x"8D",
+        16#906E# => x"B1",
+        16#906F# => x"02",
+        16#9070# => x"BD",
+        16#9071# => x"03",
+        16#9072# => x"01",
+        16#9073# => x"8D",
+        16#9074# => x"B2",
+        16#9075# => x"02",
+        16#9076# => x"08",
+        16#9077# => x"68",
+        16#9078# => x"8D",
+        16#9079# => x"B3",
+        16#907A# => x"02",
+        16#907B# => x"4C",
+        16#907C# => x"84",
+        16#907D# => x"90",
+        16#907E# => x"BD",
+        16#907F# => x"01",
+        16#9080# => x"01",
+        16#9081# => x"8D",
+        16#9082# => x"B4",
+        16#9083# => x"02",
+        16#9084# => x"8D",
+        16#9085# => x"03",
+        16#9086# => x"40",
+        16#9087# => x"E6",
+        16#9088# => x"61",
+        16#9089# => x"40",
         16#9100# => x"A9",
         16#9101# => x"37",
         16#9102# => x"85",
@@ -2172,8 +2702,8 @@ architecture sim of tb_cpu_full is
         16#FFFF# => x"8F",
         others => x"00"
     );
- 
-    constant N_CHECKS : natural := 209;
+
+    constant N_CHECKS : natural := 245;
     type check_t is record
         addr  : natural;
         value : std_logic_vector(7 downto 0);
@@ -2283,10 +2813,41 @@ architecture sim of tb_cpu_full is
         (16#0270#, x"5C", "handler ran (Y)                             "),
         (16#0271#, x"B1", "P after RTI (I back to 0)                   "),
         (16#0272#, x"FF", "SP after RTI                                "),
+        (16#0290#, x"C3", "LDA ($nn,X)                                 "),
+        (16#0291#, x"B1", "LDA ($nn,X) flags                           "),
+        (16#0292#, x"C3", "LDA ($nn),Y                                 "),
+        (16#0293#, x"FF", "ORA ($nn,X)                                 "),
+        (16#0294#, x"7F", "ORA ($nn),Y                                 "),
+        (16#0295#, x"30", "AND ($nn,X)                                 "),
+        (16#0296#, x"0C", "AND ($nn),Y                                 "),
+        (16#0297#, x"A5", "EOR ($nn,X)                                 "),
+        (16#0298#, x"FF", "EOR ($nn),Y                                 "),
+        (16#0299#, x"90", "ADC ($nn,X)                                 "),
+        (16#029A#, x"F0", "ADC ($nn,X) flags (N V)                     "),
+        (16#029B#, x"06", "ADC ($nn),Y with carry in                   "),
+        (16#029C#, x"31", "ADC ($nn),Y flags (C)                       "),
+        (16#029D#, x"20", "SBC ($nn,X)                                 "),
+        (16#029E#, x"EF", "SBC ($nn),Y with borrow                     "),
+        (16#029F#, x"B0", "SBC ($nn),Y flags                           "),
+        (16#02A0#, x"33", "CMP ($nn,X) equal flags                     "),
+        (16#02A1#, x"B0", "CMP ($nn),Y less flags                      "),
+        (16#02A2#, x"5A", "STA ($nn,X)                                 "),
+        (16#02A3#, x"A5", "STA ($nn),Y                                 "),
+        (16#02A4#, x"77", "LDA ($nn,X) index wraps in zero page        "),
+        (16#02A5#, x"4E", "STA ($nn,X) index wraps in zero page        "),
+        (16#02A6#, x"99", "LDA ($FF,X) pointer high byte from $00      "),
+        (16#02A7#, x"66", "LDA ($FF),Y pointer high byte from $00      "),
+        (16#02A8#, x"3D", "LDA ($nn),Y page cross                      "),
+        (16#02A9#, x"E7", "STA ($nn),Y page cross                      "),
         (16#0288#, x"08", "Y after NMI 1 (each INY ran once)           "),
         (16#0289#, x"01", "NMI count while nmi_n held low              "),
         (16#028A#, x"10", "Y after NMI 2 (each INY ran once)           "),
         (16#028B#, x"02", "NMI count at the end                        "),
+        (16#02B5#, x"08", "Y after IRQ 1 (each INY ran once)           "),
+        (16#02B6#, x"01", "IRQ count after IRQ 1                       "),
+        (16#02B7#, x"01", "IRQ count while I = 1 (masked)              "),
+        (16#02B8#, x"10", "Y after IRQ 2 (each INY ran once)           "),
+        (16#02B9#, x"02", "IRQ count at the end                        "),
         (16#02FF#, x"A5", "reached the end                             "),
         (16#0254#, x"03", "JSR return address low                      "),
         (16#0255#, x"8A", "JSR return address high                     "),
@@ -2296,14 +2857,19 @@ architecture sim of tb_cpu_full is
         (16#0275#, x"83", "BRK pushed PC high                          "),
         (16#0276#, x"B5", "P in handler (I=1)                          "),
         (16#0277#, x"FC", "SP in handler                               "),
-        (16#0280#, x"25", "NMI 1 pushed P (B=0, bit 5=1)               "),
-        (16#0281#, x"09", "NMI 1 pushed PC low                         "),
-        (16#0282#, x"84", "NMI 1 pushed PC high                        "),
-        (16#0283#, x"B5", "NMI 1 P in handler (I=1)                    "),
-        (16#0284#, x"25", "NMI 2 pushed P (B=0, bit 5=1)               "),
-        (16#0285#, x"26", "NMI 2 pushed PC low                         "),
-        (16#0286#, x"84", "NMI 2 pushed PC high                        "),
-        (16#0287#, x"B5", "NMI 2 P in handler (I=1)                    "),
+        (16#02B0#, x"20", "IRQ 1 pushed P (B=0, bit 5=1)               "),
+        (16#02B1#, x"E2", "IRQ 1 pushed PC low                         "),
+        (16#02B2#, x"85", "IRQ 1 pushed PC high                        "),
+        (16#02B3#, x"B4", "IRQ 1 P in handler (I=1)                    "),
+        (16#02B4#, x"20", "IRQ 2 pushed P (B=0, bit 5=1)               "),
+        (16#0280#, x"24", "NMI 1 pushed P (B=0, bit 5=1)               "),
+        (16#0281#, x"A3", "NMI 1 pushed PC low                         "),
+        (16#0282#, x"85", "NMI 1 pushed PC high                        "),
+        (16#0283#, x"B4", "NMI 1 P in handler (I=1)                    "),
+        (16#0284#, x"24", "NMI 2 pushed P (B=0, bit 5=1)               "),
+        (16#0285#, x"C0", "NMI 2 pushed PC low                         "),
+        (16#0286#, x"85", "NMI 2 pushed PC high                        "),
+        (16#0287#, x"B4", "NMI 2 P in handler (I=1)                    "),
         (16#0700#, x"7F", "ORA zp                                      "),
         (16#0701#, x"74", "ORA zp flags                                "),
         (16#0702#, x"8A", "ASL abs                                     "),
@@ -2391,7 +2957,7 @@ architecture sim of tb_cpu_full is
         (16#0754#, x"48", "SBC abs,X                                   "),
         (16#0755#, x"35", "SBC abs,X flags                             ")
     );
- 
+
     constant N_TIMING : natural := 12;
     type timing_t is record
         start_addr : natural;
@@ -2416,19 +2982,41 @@ architecture sim of tb_cpu_full is
         (16#0313#, 16#0314#, 8, "branch backward across a page               "),
         (16#0317#, 16#0315#, 10, "RTI back to the main program                ")
     );
- 
+
+    constant N_TARGETS : natural := 14;
+    type target_arr_t is array (0 to N_TARGETS - 1) of timing_t;
+    -- cycle-accuracy targets: real 6502 timing that cpu_top does not match yet.
+    -- Reported as TODO notes, not counted as failures.
+    constant TARGETS : target_arr_t := (
+        (16#0320#, 16#0321#, 8, "LDA zp,X (4)                                "),
+        (16#0322#, 16#0323#, 8, "STA zp,X (4)                                "),
+        (16#0324#, 16#0325#, 8, "LDA abs,X no page cross (4)                 "),
+        (16#0326#, 16#0327#, 9, "LDA abs,X page cross (5)                    "),
+        (16#0328#, 16#0329#, 9, "STA abs,X (5)                               "),
+        (16#032A#, 16#032B#, 9, "ASL zp (5)                                  "),
+        (16#032C#, 16#032D#, 10, "ASL zp,X (6)                                "),
+        (16#032E#, 16#032F#, 10, "ASL abs (6)                                 "),
+        (16#0330#, 16#0331#, 11, "ASL abs,X (7)                               "),
+        (16#0332#, 16#0333#, 10, "LDA ($nn,X) (6)                             "),
+        (16#0334#, 16#0335#, 10, "STA ($nn,X) (6)                             "),
+        (16#0336#, 16#0337#, 9, "LDA ($nn),Y no page cross (5)               "),
+        (16#0338#, 16#0339#, 10, "LDA ($nn),Y page cross (6)                  "),
+        (16#033A#, 16#033B#, 10, "STA ($nn),Y (6)                             ")
+    );
+
     type int_arr_t is array (16#0300# to 16#033F#) of integer;
     signal mark_cycle : int_arr_t := (others => -1);
- 
+
     signal clk      : std_logic := '0';
     signal reset    : std_logic := '1';
     signal nmi_n    : std_logic := '1';
+    signal irq_n    : std_logic := '1';
     signal data_in  : std_logic_vector(7 downto 0);
     signal data_out : std_logic_vector(7 downto 0);
     signal data_we  : std_logic;
     signal address  : std_logic_vector(15 downto 0);
     signal done     : boolean := false;
- 
+
     function hex(v : std_logic_vector) return string is
         constant digits : string(1 to 16) := "0123456789ABCDEF";
         variable r : string(1 to v'length / 4);
@@ -2440,12 +3028,12 @@ architecture sim of tb_cpu_full is
         end loop;
         return r;
     end function;
- 
+
     function hex(n : natural; width : natural) return string is
     begin
         return hex(std_logic_vector(to_unsigned(n, width * 4)));
     end function;
- 
+
     function trim(s : string) return string is
         variable last : natural := s'left;
     begin
@@ -2454,9 +3042,9 @@ architecture sim of tb_cpu_full is
         end loop;
         return s(s'left to last);
     end function;
- 
+
 begin
- 
+
     uut : entity work.cpu_top
     port map (
         clk         => clk,
@@ -2467,16 +3055,18 @@ begin
         address_bus => address,
         INP         => open,
         ce          => '1',
-        nmi_n       => nmi_n
+        nmi_n       => nmi_n,
+        irq_n       => irq_n
     );
- 
+
     clk   <= '0' when done else not clk after 5 ns;
     reset <= '1', '0' after 52 ns;
- 
+
     -- memory: reads answer immediately, writes happen on the clock edge.
-    -- Writes to $4000 / $4001 also drive the NMI line low / high.
+    -- Writes to $4000 / $4001 also drive the NMI line low / high,
+    -- writes to $4002 / $4003 the IRQ line.
     data_in <= mem(to_integer(unsigned(address)));
- 
+
     memory : process (clk)
         variable a : natural;
     begin
@@ -2487,10 +3077,14 @@ begin
                 nmi_n <= '0';
             elsif a = 16#4001# then
                 nmi_n <= '1';
+            elsif a = 16#4002# then
+                irq_n <= '0';
+            elsif a = 16#4003# then
+                irq_n <= '1';
             end if;
         end if;
     end process;
- 
+
     monitor : process
         variable cycle       : natural := 0;
         variable done_seen   : natural := 0;
@@ -2503,13 +3097,15 @@ begin
         variable d           : integer;
         variable prev_a      : natural := 0;
         variable nmi_vec     : natural := 0;
+        variable irq_vec     : natural := 0;
+        variable met         : natural := 0;
     begin
         wait until reset = '0';
         loop
             wait until rising_edge(clk);
             cycle := cycle + 1;
             a := to_integer(unsigned(address));
- 
+
             -- 1. reset sequence: the first three bus addresses
             if first3 < 3 then
                 if a /= RESET_SEQ(first3) then
@@ -2520,14 +3116,18 @@ begin
                 end if;
                 first3 := first3 + 1;
             end if;
- 
+
             -- 5. count NMI vector reads
             if a = 16#FFFA# and prev_a /= 16#FFFA# then
                 nmi_vec := nmi_vec + 1;
                 report "NMI taken: vector $FFFA read at cycle " & integer'image(cycle);
             end if;
+            if a = 16#FFFE# and prev_a /= 16#FFFE# then
+                irq_vec := irq_vec + 1;
+                report "BRK/IRQ vector $FFFE read at cycle " & integer'image(cycle);
+            end if;
             prev_a := a;
- 
+
             if data_we = '1' then
                 -- 3. timing markers: remember the cycle of the first write
                 if a >= 16#0300# and a <= 16#033F# and mark_cycle(a) = -1 then
@@ -2540,12 +3140,12 @@ begin
                     rom_writes := rom_writes + 1;
                 end if;
             end if;
- 
+
             if a = DONE_ADDR then
                 done_seen := done_seen + 1;
             end if;
             exit when done_seen >= 3;
- 
+
             if cycle >= MAX_CYCLES then
                 report "FAIL timeout: program never reached $" & hex(DONE_ADDR, 4) &
                        "; last bus address $" & hex(a, 4) &
@@ -2554,9 +3154,9 @@ begin
                 exit;
             end if;
         end loop;
- 
+
         wait for 1 ns;   -- let the last memory and marker writes settle
- 
+
         -- 2. result bytes
         for i in CHECKS'range loop
             if mem(CHECKS(i).addr) /= CHECKS(i).value then
@@ -2566,7 +3166,7 @@ begin
                 fails := fails + 1;
             end if;
         end loop;
- 
+
         -- 3. cycle counts
         for i in TIMING'range loop
             if mark_cycle(TIMING(i).start_addr) = -1 or mark_cycle(TIMING(i).end_addr) = -1 then
@@ -2584,18 +3184,44 @@ begin
                 end if;
             end if;
         end loop;
- 
+
         -- 5. NMI vector reads
         if nmi_vec /= 2 then
             report "FAIL NMI: vector $FFFA read " & integer'image(nmi_vec) &
                    " times, expected 2" severity error;
             fails := fails + 1;
         end if;
- 
+
+        -- 7. BRK/IRQ vector reads: 1 BRK + 2 IRQs
+        if irq_vec /= 3 then
+            report "FAIL IRQ: vector $FFFE read " & integer'image(irq_vec) &
+                   " times, expected 3 (1 BRK + 2 IRQs)" severity error;
+            fails := fails + 1;
+        end if;
+
+        -- 6. cycle-accuracy targets (not failures)
+        met := 0;
+        for i in TARGETS'range loop
+            if mark_cycle(TARGETS(i).start_addr) = -1 or mark_cycle(TARGETS(i).end_addr) = -1 then
+                report "TODO timing " & trim(TARGETS(i).name) & ": markers never written";
+            else
+                d := mark_cycle(TARGETS(i).end_addr) - mark_cycle(TARGETS(i).start_addr);
+                if d = TARGETS(i).cycles then
+                    met := met + 1;
+                else
+                    report "TODO timing " & trim(TARGETS(i).name) & ": takes " &
+                           integer'image(d - 4) & " cycles, real 6502 takes " &
+                           integer'image(TARGETS(i).cycles - 4);
+                end if;
+            end if;
+        end loop;
+        report "Cycle-accuracy targets met: " & integer'image(met) & " of " &
+               integer'image(N_TARGETS) & " (TODO lines are not failures)";
+
         fails := fails + rom_writes;
         report "Ran " & integer'image(cycle) & " cycles. Checked " &
                integer'image(N_CHECKS) & " results, " & integer'image(N_TIMING) &
-               " timings, the reset sequence, ROM writes and NMI.";
+               " timings, the reset sequence, ROM writes, NMI and IRQ.";
         if fails = 0 then
             report "ALL TESTS PASSED";
         else
@@ -2604,6 +3230,5 @@ begin
         done <= true;
         wait;
     end process;
- 
+
 end sim;
- 
