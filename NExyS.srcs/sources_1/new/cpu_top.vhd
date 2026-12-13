@@ -14,7 +14,8 @@ entity cpu_top is
         INP        : out std_logic;
         -- system integration (defaults keep tb_cpu working unchanged)
         ce         : in std_logic := '1';                -- one CPU cycle per pulse (master_ce from address_decoder)
-        nmi_n      : in std_logic := '1'                 -- from the PPU, active low; not handled yet
+        nmi_n      : in std_logic := '1';
+        irq_n      :in std_logic := '1'
     );
 end cpu_top;
 
@@ -47,13 +48,13 @@ architecture Behavioral of cpu_top is
     signal Xreg_in, Xreg_out : std_logic_vector(7 downto 0);
     signal Yreg_in, Yreg_out : std_logic_vector(7 downto 0);
     signal ALUFlags : std_logic_vector(7 downto 0); -- NV(1B D)IZC -- P register
-    signal SP_in, SP_out, IR_out, DL_in, DL_out : std_logic_vector(7 downto 0);
+    signal SP_in, SP_out, IR_in, IR_out, DL_in, DL_out : std_logic_vector(7 downto 0);
     signal PC_in, PC_out : std_logic_vector(15 downto 0);
     signal AD_in, AD_out : std_logic_vector(15 downto 0);
     
     signal P_out : std_logic_vector(7 downto 0);
     signal RST_we, A_we, X_we, Y_we, SP_we, P_we, IR_we, PC_we, AD_we, DL_we : std_logic;
-    signal RST_in, RST_out : std_logic_vector(0 downto 0);
+    signal RST_in, RST_out : std_logic;
     
     
     type ad_load_t is (AD_ZP, AD_LO, AD_HI);
@@ -61,7 +62,13 @@ architecture Behavioral of cpu_top is
     signal index_val : std_logic_vector(7 downto 0);   -- X or Y for indexed modes, 0 otherwise    
     signal registers_we : std_logic;
     
-    type dout_load_t is (DOUT_ALU, DOUT_PC_LO, DOUT_PC_HI, DOUT_P); -- for JSR/RTS instructions to load high or low byte of program counter
+    type dout_load_t is 
+        (DOUT_ALU, 
+        DOUT_PC_LO, -- for JSR/RTS instructions to load high or low byte of program counter 
+        DOUT_PC_HI, 
+        DOUT_P,     -- for BRK
+        DOUT_P_INT  -- for NMI & IRQ
+        ); 
     signal dout_load : dout_load_t;
     
     type addr_src_t is (ADDR_PC, ADDR_STACK, ADDR_AD, ADDR_AD_INC, ADDR_VEC_LO, ADDR_VEC_HI);
@@ -78,6 +85,7 @@ architecture Behavioral of cpu_top is
     signal pc_ji : std_logic;                          -- JMP indirect
     signal PC_branch : std_logic;
     signal mem_we : std_logic;
+    
 
     type state_t is (
         S_RESET_LO,
@@ -98,18 +106,31 @@ architecture Behavioral of cpu_top is
         );
     signal state, next_state : state_t;
     
-   begin
+    signal nmi_prev, nmi_pending, is_nmi, take_nmi, nmi_done : std_logic; -- source: genAI
+        
+    begin
     INP <= '0'; 
-    RST_in(0) <= reset;
+    RST_in <= reset;
     
-    RST_latch : entity work.byte_register
-    generic map(DATA_WIDTH => 1)
+    
+    IR_in <= x"00" when take_nmi = '1' else data_in;
+    
+    
+    RST_latch : entity work.bit_latch
     port map(
         value_in => RST_in,
         write_enable => rst_we,
         clk => clk,
         value_out => rst_out
     );
+    
+--    is_IRQ : entity work.bit_latch
+--    port map(
+--        value_in => NMI_in,
+--        write_enable => nmi_we,
+--        clk => clk,
+--        value_out => NMI_out
+--    );
     
     -- accumulator --
     A : entity work.byte_register
@@ -148,13 +169,13 @@ architecture Behavioral of cpu_top is
     port map (                                      -- N is negative
         value_in => ALUFlags,                       -- V is overflow
         write_enable => P_we,                       -- 1 is always 1
-        clk => clk,                                 -- B is switched depending on an interrupt rule that I don't understand
+        clk => clk,                                 -- B is 1 for BRK/PHP, 0 for NMI/IRQ **IN THE STACK** -- always 0 in the register itself
         value_out => P_out                          -- D is 'decimal mode', which does not exist on NES
     );                                              -- I is interrupt disable
                                                     -- Z is zero
     IR : entity work.byte_register                  -- C is carry
     port map (
-        value_in => data_in,
+        value_in => IR_in,
         write_enable => IR_we,
         clk => clk,
         value_out => IR_out
@@ -220,6 +241,7 @@ Yreg_in        <= ALUOutput;
 SP_in          <=  std_logic_vector(unsigned(SP_out) - 1) when SP_push = '1' else
                    std_logic_vector(unsigned(SP_out) + 1) when SP_pull = '1' else
                    ALUOutput;                   
+                   
 SP_we <= '1' when SP_push = '1' or SP_pull = '1' or (registers_we = '1' and selectDest = SEL_SP) else '0';
 
 -- selecting which register to write to --
@@ -276,10 +298,10 @@ with dout_load select
     data_out <= PC_out(15 downto 8) when DOUT_PC_HI,
                 PC_out(7 downto 0) when DOUT_PC_LO,
                 ALUOutput when DOUT_ALU,
-                P_out or "00110000" when DOUT_P;
+                P_out or "00110000" when DOUT_P,
+                P_out or "00100000" when DOUT_P_INT;
 
 data_we <= mem_we;
-
 
 process (selectA, accumulator_out, Xreg_out, Yreg_out, SP_out, P_out, data_in)
 begin
@@ -442,6 +464,32 @@ end process;
 branch_target <= std_logic_vector(unsigned(PC_out) + unsigned(resize(signed(DL_out), 16)));  
 page_crossed  <= '1' when branch_target(15 downto 8) /= PC_out(15 downto 8) else '0';
 
+-- NMI implementation: falling-edge detect, pending request, NMI-in-progress flag - SOURCE: gen AI
+nmi_flags : process (clk)
+begin
+    if rising_edge(clk) then
+        if reset = '1' then
+            nmi_prev    <= '1';
+            nmi_pending <= '0';
+            is_nmi      <= '0';
+        elsif ce = '1' then
+            nmi_prev <= nmi_n;
+
+            if nmi_prev = '1' and nmi_n = '0' then   -- falling edge: set (wins over the clear)
+                nmi_pending <= '1';
+            elsif take_nmi = '1' then                    -- NMI taken in S_FETCH: clear
+                nmi_pending <= '0';
+            end if;
+
+            if take_nmi = '1' then                       -- sequence on
+                is_nmi <= '1';
+            elsif nmi_done = '1' then                    -- vector loaded: sequence finished
+                is_nmi <= '0';
+            end if;
+        end if;
+    end if;
+end process;
+
 -- for control FSM
 state_reg : process (clk)
 begin
@@ -454,7 +502,7 @@ begin
     end if;
 end process;
 
-control : process (state, op_type, addr_mode, selectDest, reset, ce, take_branch, page_crossed, rst_out)
+control : process (state, op_type, addr_mode, selectDest, reset, ce, take_branch, page_crossed, rst_out, nmi_pending, is_nmi)
 begin
 -- defaults --
     DL_we <= '0';
@@ -476,14 +524,18 @@ begin
     data_in_to_p <= '0';
     set_i <= '0';
     rst_we <= '0';
+    take_nmi <= '0';
+    nmi_done <= '0';
     
     if reset = '0' then
         case state is
             when S_RESET_LO =>
                 addr_sel <= ADDR_VEC_LO;
                 DL_we <= '1';
-                if rst_out = "1" then
+                if rst_out = '1' then
                     vec_sel <= RST;
+                elsif is_nmi = '1' then
+                    vec_sel <= NMI;
                 elsif op_type = OP_BRK then
                     vec_sel <= IRQ_BRK;
                 end if;
@@ -493,17 +545,26 @@ begin
                 PC_ji <= '1';
                 set_I <= '1';
                 next_state <= S_FETCH;
-                if rst_out = "1" then
+                if rst_out = '1' then
                     vec_sel <= RST;                
                     rst_we <= '1'; -- set reset to 0            
+                elsif is_nmi = '1' then
+                    vec_sel <= NMI;
+                    nmi_done <= '1'; -- signal the NMI is complete
                 elsif op_type = OP_BRK then
                     vec_sel <= IRQ_BRK;
                 end if;
+            
             when S_FETCH =>
-                IR_we <= '1';            -- grab the opcode from the bus
-                pc_inc <= '1';           -- step past it
+                IR_we <= '1';        -- grab the opcode from the bus
                 next_state <= S_EXECUTE;
-
+                if nmi_pending = '1' then
+                    take_nmi <= '1';           
+                else
+                    pc_inc <= '1';
+                end if;                 
+                
+                
             when S_EXECUTE =>
                 if op_type = OP_ALU or op_type = OP_FLAG or op_type = OP_NOP then
                     case addr_mode is
@@ -526,9 +587,11 @@ begin
                             next_state <= S_FETCH_BYTE;                     
                         when others =>
                             next_state <= S_HALT;     -- not built yet
-                    end case;
+                    end case;               
                 elsif op_type = OP_BRK then
-                    pc_inc <= '1'; -- read padding byte
+                    if is_NMI = '0' then
+                        pc_inc <= '1'; -- read padding byte
+                    end if;
                     next_state <= S_STACK;                
                 elsif op_type = OP_RTI then
                     next_state <= S_STACK; -- dummy read
@@ -668,7 +731,11 @@ begin
             when S_VECTOR =>
                 addr_sel <= ADDR_STACK;
                 if op_type = OP_BRK then
-                    dout_load <= DOUT_P;
+                    if is_nmi = '0' then
+                        dout_load <= DOUT_P;
+                    else
+                        dout_load <= DOUT_P_INT;
+                    end if;
                     SP_push <= '1';
                     mem_we <= '1';
                     next_state <= S_RESET_LO;    
@@ -677,6 +744,7 @@ begin
                     SP_pull <= '1';
                     next_state <= S_PULL;
                 end if;
+                
             when S_HALT =>
                 null; -- trapped forever
 
@@ -701,7 +769,9 @@ begin
         next_state   <= state;
         set_i        <= '0';
         data_in_to_p <= '0';
-        RST_we <= '0';
+        RST_we       <= '0';
+        take_nmi     <= '0';
+        nmi_done     <= '0';
     end if;
     
     if reset = '1' then

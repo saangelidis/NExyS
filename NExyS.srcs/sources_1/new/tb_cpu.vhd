@@ -1,24 +1,27 @@
 ----------------------------------------------------------------------------------
 -- tb_cpu_full: self-checking test of everything cpu_top implements so far
 --
--- Runs a 2012-byte test program (see tb_cpu_full_program.lst for the
+-- Runs a 2133-byte test program (see tb_cpu_full_program.lst for the
 -- assembly with addresses) from a 64 KB memory, then checks:
 --   1. reset: the first bus addresses after reset are $FFFC, $FFFD, $8000
---   2. 197 result bytes the program stored ($0200-$02FF and $0700-$07FF),
+--   2. 209 result bytes the program stored ($0200-$02FF and $0700-$07FF),
 --      covering all 135 opcodes implemented so far: every official opcode
 --      except the 16 ($nn,X) / ($nn),Y ones
 --   3. 12 cycle counts, measured between marker stores to $03xx, for the
 --      instructions whose timing cpu_top already matches (branches, JMP, stack,
 --      JSR/RTS, BRK/RTI, non-indexed loads/stores)
 --   4. that nothing is ever written to $8000-$FFFF (program/ROM area)
+--   5. NMI: the program pulls nmi_n low by writing to $4000 and releases it
+--      with $4001 (the memory process drives nmi_n). Two NMIs must be taken,
+--      none while nmi_n is held low, each reading the vector at $FFFA; the
+--      handler stores the pushed P (B = 0), the pushed PC and P inside it
+--      ($0280-$0287), the main program stores Y and the NMI count ($0288-$028B)
 -- Expected values come from a 6502 reference model, not from cpu_top.
 --
 -- Run: set tb_cpu_full as simulation top, then "Run All". The Tcl console
 -- prints one line per failure and a summary; a pass ends with
--- "ALL TESTS PASSED". If the CPU never reaches the end ($8401) within the
+-- "ALL TESTS PASSED". If the CPU never reaches the end ($8443) within the
 -- time limit, the test reports the last address it saw.
---
--- made by genAI 
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -29,7 +32,7 @@ end tb_cpu_full;
  
 architecture sim of tb_cpu_full is
  
-    constant DONE_ADDR  : natural := 16#8401#;
+    constant DONE_ADDR  : natural := 16#8443#;
     constant MAX_CYCLES : natural := 20000;
  
     type mem_t is array (0 to 65535) of std_logic_vector(7 downto 0);
@@ -1054,14 +1057,80 @@ architecture sim of tb_cpu_full is
         16#83F9# => x"72",
         16#83FA# => x"02",
         16#83FB# => x"78",
-        16#83FC# => x"A9",
-        16#83FD# => x"A5",
-        16#83FE# => x"8D",
-        16#83FF# => x"FF",
-        16#8400# => x"02",
-        16#8401# => x"4C",
-        16#8402# => x"01",
-        16#8403# => x"84",
+        16#83FC# => x"A2",
+        16#83FD# => x"FF",
+        16#83FE# => x"9A",
+        16#83FF# => x"A9",
+        16#8400# => x"00",
+        16#8401# => x"85",
+        16#8402# => x"60",
+        16#8403# => x"A0",
+        16#8404# => x"00",
+        16#8405# => x"8D",
+        16#8406# => x"00",
+        16#8407# => x"40",
+        16#8408# => x"C8",
+        16#8409# => x"C8",
+        16#840A# => x"C8",
+        16#840B# => x"C8",
+        16#840C# => x"C8",
+        16#840D# => x"C8",
+        16#840E# => x"C8",
+        16#840F# => x"C8",
+        16#8410# => x"8C",
+        16#8411# => x"88",
+        16#8412# => x"02",
+        16#8413# => x"A2",
+        16#8414# => x"10",
+        16#8415# => x"CA",
+        16#8416# => x"D0",
+        16#8417# => x"FD",
+        16#8418# => x"A5",
+        16#8419# => x"60",
+        16#841A# => x"8D",
+        16#841B# => x"89",
+        16#841C# => x"02",
+        16#841D# => x"8D",
+        16#841E# => x"01",
+        16#841F# => x"40",
+        16#8420# => x"EA",
+        16#8421# => x"EA",
+        16#8422# => x"8D",
+        16#8423# => x"00",
+        16#8424# => x"40",
+        16#8425# => x"C8",
+        16#8426# => x"C8",
+        16#8427# => x"C8",
+        16#8428# => x"C8",
+        16#8429# => x"C8",
+        16#842A# => x"C8",
+        16#842B# => x"C8",
+        16#842C# => x"C8",
+        16#842D# => x"8C",
+        16#842E# => x"8A",
+        16#842F# => x"02",
+        16#8430# => x"8D",
+        16#8431# => x"01",
+        16#8432# => x"40",
+        16#8433# => x"A2",
+        16#8434# => x"10",
+        16#8435# => x"CA",
+        16#8436# => x"D0",
+        16#8437# => x"FD",
+        16#8438# => x"A5",
+        16#8439# => x"60",
+        16#843A# => x"8D",
+        16#843B# => x"8B",
+        16#843C# => x"02",
+        16#843D# => x"78",
+        16#843E# => x"A9",
+        16#843F# => x"A5",
+        16#8440# => x"8D",
+        16#8441# => x"FF",
+        16#8442# => x"02",
+        16#8443# => x"4C",
+        16#8444# => x"43",
+        16#8445# => x"84",
         16#86F3# => x"38",
         16#86F4# => x"8D",
         16#86F5# => x"10",
@@ -1159,9 +1228,64 @@ architecture sim of tb_cpu_full is
         16#8F21# => x"17",
         16#8F22# => x"03",
         16#8F23# => x"40",
-        16#8FF0# => x"4C",
-        16#8FF1# => x"F0",
-        16#8FF2# => x"8F",
+        16#9000# => x"48",
+        16#9001# => x"A5",
+        16#9002# => x"60",
+        16#9003# => x"D0",
+        16#9004# => x"1A",
+        16#9005# => x"AD",
+        16#9006# => x"FD",
+        16#9007# => x"01",
+        16#9008# => x"8D",
+        16#9009# => x"80",
+        16#900A# => x"02",
+        16#900B# => x"AD",
+        16#900C# => x"FE",
+        16#900D# => x"01",
+        16#900E# => x"8D",
+        16#900F# => x"81",
+        16#9010# => x"02",
+        16#9011# => x"AD",
+        16#9012# => x"FF",
+        16#9013# => x"01",
+        16#9014# => x"8D",
+        16#9015# => x"82",
+        16#9016# => x"02",
+        16#9017# => x"08",
+        16#9018# => x"68",
+        16#9019# => x"8D",
+        16#901A# => x"83",
+        16#901B# => x"02",
+        16#901C# => x"4C",
+        16#901D# => x"36",
+        16#901E# => x"90",
+        16#901F# => x"AD",
+        16#9020# => x"FD",
+        16#9021# => x"01",
+        16#9022# => x"8D",
+        16#9023# => x"84",
+        16#9024# => x"02",
+        16#9025# => x"AD",
+        16#9026# => x"FE",
+        16#9027# => x"01",
+        16#9028# => x"8D",
+        16#9029# => x"85",
+        16#902A# => x"02",
+        16#902B# => x"AD",
+        16#902C# => x"FF",
+        16#902D# => x"01",
+        16#902E# => x"8D",
+        16#902F# => x"86",
+        16#9030# => x"02",
+        16#9031# => x"08",
+        16#9032# => x"68",
+        16#9033# => x"8D",
+        16#9034# => x"87",
+        16#9035# => x"02",
+        16#9036# => x"E6",
+        16#9037# => x"60",
+        16#9038# => x"68",
+        16#9039# => x"40",
         16#9100# => x"A9",
         16#9101# => x"37",
         16#9102# => x"85",
@@ -2040,8 +2164,8 @@ architecture sim of tb_cpu_full is
         16#946B# => x"55",
         16#946C# => x"07",
         16#946D# => x"60",
-        16#FFFA# => x"F0",
-        16#FFFB# => x"8F",
+        16#FFFA# => x"00",
+        16#FFFB# => x"90",
         16#FFFC# => x"00",
         16#FFFD# => x"80",
         16#FFFE# => x"00",
@@ -2049,7 +2173,7 @@ architecture sim of tb_cpu_full is
         others => x"00"
     );
  
-    constant N_CHECKS : natural := 197;
+    constant N_CHECKS : natural := 209;
     type check_t is record
         addr  : natural;
         value : std_logic_vector(7 downto 0);
@@ -2159,6 +2283,10 @@ architecture sim of tb_cpu_full is
         (16#0270#, x"5C", "handler ran (Y)                             "),
         (16#0271#, x"B1", "P after RTI (I back to 0)                   "),
         (16#0272#, x"FF", "SP after RTI                                "),
+        (16#0288#, x"08", "Y after NMI 1 (each INY ran once)           "),
+        (16#0289#, x"01", "NMI count while nmi_n held low              "),
+        (16#028A#, x"10", "Y after NMI 2 (each INY ran once)           "),
+        (16#028B#, x"02", "NMI count at the end                        "),
         (16#02FF#, x"A5", "reached the end                             "),
         (16#0254#, x"03", "JSR return address low                      "),
         (16#0255#, x"8A", "JSR return address high                     "),
@@ -2168,6 +2296,14 @@ architecture sim of tb_cpu_full is
         (16#0275#, x"83", "BRK pushed PC high                          "),
         (16#0276#, x"B5", "P in handler (I=1)                          "),
         (16#0277#, x"FC", "SP in handler                               "),
+        (16#0280#, x"25", "NMI 1 pushed P (B=0, bit 5=1)               "),
+        (16#0281#, x"09", "NMI 1 pushed PC low                         "),
+        (16#0282#, x"84", "NMI 1 pushed PC high                        "),
+        (16#0283#, x"B5", "NMI 1 P in handler (I=1)                    "),
+        (16#0284#, x"25", "NMI 2 pushed P (B=0, bit 5=1)               "),
+        (16#0285#, x"26", "NMI 2 pushed PC low                         "),
+        (16#0286#, x"84", "NMI 2 pushed PC high                        "),
+        (16#0287#, x"B5", "NMI 2 P in handler (I=1)                    "),
         (16#0700#, x"7F", "ORA zp                                      "),
         (16#0701#, x"74", "ORA zp flags                                "),
         (16#0702#, x"8A", "ASL abs                                     "),
@@ -2286,6 +2422,7 @@ architecture sim of tb_cpu_full is
  
     signal clk      : std_logic := '0';
     signal reset    : std_logic := '1';
+    signal nmi_n    : std_logic := '1';
     signal data_in  : std_logic_vector(7 downto 0);
     signal data_out : std_logic_vector(7 downto 0);
     signal data_we  : std_logic;
@@ -2330,13 +2467,14 @@ begin
         address_bus => address,
         INP         => open,
         ce          => '1',
-        nmi_n       => '1'
+        nmi_n       => nmi_n
     );
  
     clk   <= '0' when done else not clk after 5 ns;
     reset <= '1', '0' after 52 ns;
  
-    -- memory: reads answer immediately, writes happen on the clock edge
+    -- memory: reads answer immediately, writes happen on the clock edge.
+    -- Writes to $4000 / $4001 also drive the NMI line low / high.
     data_in <= mem(to_integer(unsigned(address)));
  
     memory : process (clk)
@@ -2345,6 +2483,11 @@ begin
         if rising_edge(clk) and reset = '0' and data_we = '1' then
             a := to_integer(unsigned(address));
             mem(a) <= data_out;
+            if a = 16#4000# then
+                nmi_n <= '0';
+            elsif a = 16#4001# then
+                nmi_n <= '1';
+            end if;
         end if;
     end process;
  
@@ -2358,6 +2501,8 @@ begin
         type addr3_t is array (0 to 2) of natural;
         constant RESET_SEQ   : addr3_t := (16#FFFC#, 16#FFFD#, 16#8000#);
         variable d           : integer;
+        variable prev_a      : natural := 0;
+        variable nmi_vec     : natural := 0;
     begin
         wait until reset = '0';
         loop
@@ -2375,6 +2520,13 @@ begin
                 end if;
                 first3 := first3 + 1;
             end if;
+ 
+            -- 5. count NMI vector reads
+            if a = 16#FFFA# and prev_a /= 16#FFFA# then
+                nmi_vec := nmi_vec + 1;
+                report "NMI taken: vector $FFFA read at cycle " & integer'image(cycle);
+            end if;
+            prev_a := a;
  
             if data_we = '1' then
                 -- 3. timing markers: remember the cycle of the first write
@@ -2433,10 +2585,17 @@ begin
             end if;
         end loop;
  
+        -- 5. NMI vector reads
+        if nmi_vec /= 2 then
+            report "FAIL NMI: vector $FFFA read " & integer'image(nmi_vec) &
+                   " times, expected 2" severity error;
+            fails := fails + 1;
+        end if;
+ 
         fails := fails + rom_writes;
         report "Ran " & integer'image(cycle) & " cycles. Checked " &
                integer'image(N_CHECKS) & " results, " & integer'image(N_TIMING) &
-               " timings, the reset sequence and ROM writes.";
+               " timings, the reset sequence, ROM writes and NMI.";
         if fails = 0 then
             report "ALL TESTS PASSED";
         else
