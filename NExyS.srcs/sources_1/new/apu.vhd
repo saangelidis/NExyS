@@ -2,9 +2,9 @@
 -- Company: 
 -- Engineer: 
 -- 
--- Create Date: 12/03/2026 01:22:13 PM
+-- Create Date: 12/03/2026 12:56:09 PM
 -- Design Name: 
--- Module Name: controller - Behavioral
+-- Module Name: apu - Behavioral
 -- Project Name: 
 -- Target Devices: 
 -- Tool Versions: 
@@ -31,22 +31,11 @@ use IEEE.STD_LOGIC_1164.ALL;
 --library UNISIM;
 --use UNISIM.VComponents.all;
 
-entity controller is
+entity apu is
 --  Port ( );
-    port (
-        a_pressed : out std_logic;
-        b_pressed : out std_logic;
-        select_pressed : out std_logic;
-        start_pressed : out std_logic;
-        up_pressed : out std_logic;
-        left_pressed : out std_logic;
-        down_pressed : out std_logic;
-        right_pressed : out std_logic;
-        reset_pressed : out std_logic       
-    );
-end controller;
+end apu;
 
-architecture Behavioral of controller is
+architecture Behavioral of apu is
 
 begin
 
