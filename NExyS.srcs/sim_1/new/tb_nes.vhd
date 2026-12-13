@@ -17,7 +17,7 @@
 -- writes and reads, CPU RAM, rendering, the frame buffer and the VGA output.
 --
 -- PROGRAM is opened relative to the simulator's working directory; point it at
--- NExyS.srcs/sources_1/new/tb_nes_program.hex. Under GHDL, compile a behavioural
+-- NExyS.srcs/sim_1/new/tb_nes_program.hex. Under GHDL, compile a behavioural
 -- clk_wiz_0 in place of the Clocking Wizard IP (xsim simulates the IP itself).
 ----------------------------------------------------------------------------------
 library IEEE;

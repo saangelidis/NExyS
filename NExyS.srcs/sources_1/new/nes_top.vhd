@@ -15,7 +15,10 @@
 -- Bring-up: cpu_top starts at PC = $0000 (no reset vector yet), which is RAM.
 -- RAM_FILE preloads RAM with a program so it has something to run;
 -- PRG_FILE fills $8000-$FFFF. Both are hex bytes, one per line (see ram.vhd).
--- CPU_RESET (red button) resets the whole system.
+-- CPU_RESET (red button) or D on the keypad resets the whole system.
+--
+-- Controller 1 is a PmodKYPD on header JA: 2/5/4/6 = up/down/left/right,
+-- C = A, E = B, A = select, B = start (see hexpad_controller).
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -31,6 +34,9 @@ entity nes_top is
     port (
         clk_in     : in  std_logic;
         cpu_resetn : in  std_logic;
+        -- PmodKYPD keypad (active low)
+        col        : out std_logic_vector(4 downto 1);
+        row        : in  std_logic_vector(4 downto 1) := "1111";
         vga_red    : out std_logic_vector(3 downto 0);
         vga_green  : out std_logic_vector(3 downto 0);
         vga_blue   : out std_logic_vector(3 downto 0);
@@ -72,6 +78,15 @@ architecture Behavioral of nes_top is
     signal prg_rdata : std_logic_vector(7 downto 0);
     signal joy_strobe, joy1_read, joy2_read : std_logic;
     signal joy1_data, joy2_data : std_logic;
+
+    -- keypad: samp_ck strobes one column per period, 40 MHz / 40000 = 1 kHz
+    constant SAMP_DIV : positive := 40000;              -- also in nes_top.xdc
+    signal samp_cnt : natural range 0 to SAMP_DIV - 1 := 0;
+    signal samp_ck  : std_logic := '0';
+    signal keys     : std_logic_vector(8 downto 0);     -- reset key & 8 NES buttons
+    signal keys_meta, keys_sync : std_logic_vector(8 downto 0) := (others => '0');
+    attribute ASYNC_REG : string;
+    attribute ASYNC_REG of keys_meta, keys_sync : signal is "TRUE";
 begin
 
     ------------------------------------------------------------------ clock / reset
@@ -84,7 +99,7 @@ begin
         if locked = '0' then
             rst_sync <= "11";
         elsif rising_edge(clk) then
-            rst_sync <= rst_sync(0) & not cpu_resetn;
+            rst_sync <= rst_sync(0) & (not cpu_resetn or keys_sync(8));
         end if;
     end process;
     reset <= rst_sync(1);
@@ -190,9 +205,44 @@ begin
     );
 
     ------------------------------------------------------------------ U7: controllers
-    -- controller.vhd has no serial interface yet: no buttons pressed.
-    -- Hook up: joy_strobe loads the buttons, joyN_read shifts, joyN_data is the current bit.
-    joy1_data <= '0';
+    -- Not reset: the scan must keep running to see the reset key released.
+    process (clk)
+    begin
+        if rising_edge(clk) then
+            if samp_cnt = SAMP_DIV - 1 then
+                samp_cnt <= 0;
+            else
+                samp_cnt <= samp_cnt + 1;
+            end if;
+            if samp_cnt < SAMP_DIV / 2 then             -- registered: no glitches on samp_ck
+                samp_ck <= '0';
+            else
+                samp_ck <= '1';
+            end if;
+            keys_meta <= keys;                          -- samp_ck -> clk
+            keys_sync <= keys_meta;
+        end if;
+    end process;
+
+    keypad : entity work.hexpad_controller
+    port map (
+        samp_ck     => samp_ck,
+        col         => col,
+        row         => row,
+        nes_buttons => keys(7 downto 0),
+        reset_key   => keys(8)
+    );
+
+    joy1 : entity work.nes_controller
+    port map (
+        clk         => clk,
+        nes_buttons => keys_sync(7 downto 0),
+        strobe      => joy_strobe,
+        read_enable => joy1_read,
+        serial_data => joy1_data
+    );
+
+    -- no second controller: no buttons pressed
     joy2_data <= '0';
 
 end Behavioral;

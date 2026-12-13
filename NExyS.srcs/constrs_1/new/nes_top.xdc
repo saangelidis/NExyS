@@ -25,3 +25,17 @@ set_property -dict { PACKAGE_PIN B12   IOSTANDARD LVCMOS33 } [get_ports { vga_vs
 
 ## CPU_RESET button (active low)
 set_property -dict { PACKAGE_PIN C12   IOSTANDARD LVCMOS33 } [get_ports { cpu_resetn }]; #IO_L3P_T0_DQS_AD1P_15 Sch=cpu_resetn
+
+## Controller 1: PmodKYPD on header JA (row pull-ups: no buttons pressed when it is unplugged)
+set_property -dict { PACKAGE_PIN C17   IOSTANDARD LVCMOS33 } [get_ports { col[4] }]; #Sch=ja[1]
+set_property -dict { PACKAGE_PIN D18   IOSTANDARD LVCMOS33 } [get_ports { col[3] }]; #Sch=ja[2]
+set_property -dict { PACKAGE_PIN E18   IOSTANDARD LVCMOS33 } [get_ports { col[2] }]; #Sch=ja[3]
+set_property -dict { PACKAGE_PIN G17   IOSTANDARD LVCMOS33 } [get_ports { col[1] }]; #Sch=ja[4]
+set_property -dict { PACKAGE_PIN D17   IOSTANDARD LVCMOS33 PULLUP true } [get_ports { row[4] }]; #Sch=ja[7]
+set_property -dict { PACKAGE_PIN E17   IOSTANDARD LVCMOS33 PULLUP true } [get_ports { row[3] }]; #Sch=ja[8]
+set_property -dict { PACKAGE_PIN F18   IOSTANDARD LVCMOS33 PULLUP true } [get_ports { row[2] }]; #Sch=ja[9]
+set_property -dict { PACKAGE_PIN G18   IOSTANDARD LVCMOS33 PULLUP true } [get_ports { row[1] }]; #Sch=ja[10]
+# keypad scan clock, divided down from the pixel clock in nes_top
+create_generated_clock -name samp_ck -source [get_pins samp_ck_reg/C] -divide_by 40000 [get_pins samp_ck_reg/Q]
+# button states cross into the pixel clock through the keys_meta/keys_sync synchronizer
+set_false_path -from [get_clocks samp_ck] -to [get_pins {keys_meta_reg[*]/D}]
