@@ -57,8 +57,12 @@ architecture Behavioral of cpu_top is
     signal RST_in, RST_out : std_logic;
     
     
-    type ad_sel_t is (AD_ZP, AD_LO, AD_HI, AD_IND);
-    signal ad_sel : ad_sel_t;
+    type ad_sel_t is (AD_ZP, -- ZERO PAGE 
+                      AD_LO, -- low byte of an absolute address
+                      AD_HI, -- high byte of an absolute address
+                      AD_IND -- the target address after reading a pointer
+                      ); 
+    signal ad_sel : ad_sel_t; -- pick what to load on AD register
     signal index_val : std_logic_vector(7 downto 0);   -- X or Y for indexed modes, 0 otherwise    
     signal registers_we : std_logic;
     
@@ -91,21 +95,21 @@ architecture Behavioral of cpu_top is
     
 
     type state_t is (
-        S_RESET_LO,
-        S_RESET_HI,
-        S_FETCH, 
-        S_EXECUTE, 
-        S_FETCH_BYTE, 
-        S_MEM, 
-        S_HALT, 
-        S_TARGET_1, 
-        S_TARGET_2, 
-        S_BRANCH, 
-        S_LOITER, 
-        S_STACK, 
-        S_PULL,
-        S_JSR_LO,
-        S_VECTOR,
+        S_RESET_LO,     -- load the low byte of a vector instruction (NMI, RST, IRQ) to DL register 
+        S_RESET_HI,     -- load the high byte of a vector instruction to the data output and load data_out & DL_out to PC
+        S_FETCH,        -- load instruction into IR and if NMI or IRQ is in order, start it, otherwise increment PC 
+        S_EXECUTE,      -- decode next byte and take appropriate action
+        S_FETCH_BYTE,   -- read high byte of absolute address
+        S_MEM,          -- AD register read/write
+        S_HALT,         -- pause CPU/unsupported instructions
+        S_TARGET_1,     -- read low byte of pointer - JMP (NNNN), ($nn, X) ($nn), y
+        S_TARGET_2,     -- read high byte then combine with DL - JMP, JSR, RTS, RTI
+        S_BRANCH,       -- add branch offset to PC
+        S_LOITER,       -- idle cycle before going to S_FETCH. JSR: goes to, RTS: PC +1
+        S_STACK,        -- push A/P/high byte of PC | idle and go to S_PULL
+        S_PULL,         -- pull from stack
+        S_JSR_LO,       -- push low byte of PC
+        S_VECTOR,       -- push P (BRK & interrupts) or pull P (RTI) from stack
         S_NAP,          -- extra index / page-cross fix-up cycle   -- source: GENAI
         S_RMW_NAP,      -- RMW: write the old value back            -- source: GENAI
         S_RMW_WRITE     -- RMW: write the new value                 -- source: GENAI
@@ -116,16 +120,16 @@ architecture Behavioral of cpu_top is
     signal i_prev, irq_mask, irq_line, is_irq, take_irq, irq_done : std_logic; -- source: GENAI
     signal abs_low_sum, ind_low_sum : unsigned(8 downto 0);                    -- source: GENAI
   
-    
     begin
     INP <= '0'; 
     RST_in <= reset;
     
-    
+    -- instruction register should get data_in (whatever is fetched from a memory address in the PC)
+    -- except during an NMI or IRQ where BRK ($00) should be inserted
     IR_in <= x"00" when take_nmi = '1' or take_irq = '1' else data_in;
     
     
-    RST_latch : entity work.bit_latch
+    RST_latch : entity work.bit_latch -- for resetting
     port map(
         value_in => RST_in,
         write_enable => rst_we,
@@ -174,7 +178,9 @@ architecture Behavioral of cpu_top is
         value_out => P_out                          -- D is 'decimal mode', which does not exist on NES
     );                                              -- I is interrupt disable
                                                     -- Z is zero
-    IR : entity work.byte_register                  -- C is carry
+                                                    -- C is carry
+    -- Instruction register: Holds the current instruction opcode --
+    IR : entity work.byte_register
     port map (
         value_in => IR_in,
         write_enable => IR_we,
@@ -182,6 +188,7 @@ architecture Behavioral of cpu_top is
         value_out => IR_out
     );
     
+    -- Program counter: Holds the address of the next instruction to be read --
     PC : entity work.byte_register
     generic map(
         DATA_WIDTH => 16
@@ -193,6 +200,7 @@ architecture Behavioral of cpu_top is
         value_out => PC_out
     );
     
+    -- address register: holds the address of the data an instruction is working on
     AD : entity work.byte_register
     generic map(
         DATA_WIDTH => 16
@@ -203,8 +211,8 @@ architecture Behavioral of cpu_top is
         clk => clk,
         value_out => AD_out
     );
-    
-    DL : entity work.byte_register -- data latch
+    -- data latch: holds the most recent value of data_in
+    DL : entity work.byte_register 
     port map(
         value_in => DL_in,
         write_enable => DL_we,
@@ -655,7 +663,7 @@ begin
                             ad_sel <= AD_LO;
                             pc_inc  <= '1';
                             next_state <= S_FETCH_BYTE;                     
-                        when MODE_IND_X | MODE_IND_Y =>
+                        when MODE_IND_X | MODE_IND_Y => -- LDA ($nn, X) | LDA ($nn),Y 
                             AD_we <= '1';
                             ad_sel <= AD_ZP;
                             pc_inc <= '1';
@@ -731,10 +739,10 @@ begin
                 registers_we <= '1';                  -- dest = SEL_MEM, so this only writes P
                 next_state   <= S_FETCH;
 
-            when S_FETCH_BYTE =>                    -- high byte of an absolute address is on data_in
+            when S_FETCH_BYTE =>                    
                 if op_type = OP_JMP and addr_mode = MODE_INDIRECT then
                     AD_we   <= '1';                   
-                    ad_sel <= AD_HI;
+                    ad_sel <= AD_HI;  -- high byte of an absolute address is on data_in  
                     -- has the address --
                     pc_inc  <= '1';                   
                     next_state <= S_TARGET_1;
