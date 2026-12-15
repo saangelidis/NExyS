@@ -86,6 +86,8 @@ def main():
     generics = [f'PRG_FILE="{vivado_path(prg_path)}"']
     if chr_rom:
         generics.append(f'CHR_FILE="{vivado_path(chr_path)}"')
+    else:
+        generics.append('CHR_FILE=""')      # CHR RAM: the game uploads its own tiles
     generics.append(f"MIRROR_VERTICAL={'true' if vertical else 'false'}")
 
     print(f"wrote {prg_path}")
