@@ -1,35 +1,14 @@
-----------------------------------------------------------------------------------
--- NExyS project top (Nexys A7-100T)
---
---   clk_in 100 MHz -> clk_wiz_0 -> everything runs on the 40 MHz pixel clock
---   ppu_clkgen: dot_ce (PPU, ~5.39 MHz) and cpu_ce (every 3rd dot, ~1.8 MHz)
---
---   cpu_top (U6) ---- address_decoder (U3) ---+--- ram, 2 KB       (U1)
---        ^                                    +--- ppu_top          (U5, U4, VGA)
---        |                                    +--- ram as PRG ROM   (P1)
---        +-------- nmi_n ---------------------+--- controllers $4016/7 (U7), OAM DMA $4014
---
--- The CPU runs one bus cycle per master_ce (cpu_ce, paused during OAM DMA);
--- see address_decoder for the bus timing.
---
--- Bring-up: cpu_top starts at PC = $0000 (no reset vector yet), which is RAM.
--- RAM_FILE preloads RAM with a program so it has something to run;
--- PRG_FILE fills $8000-$FFFF. Both are hex bytes, one per line (see ram.vhd).
--- CPU_RESET (red button) or D on the keypad resets the whole system.
---
--- Controller 1 is a PmodKYPD on header JA: 2/5/4/6 = up/down/left/right,
--- C = A, E = B, A = select, B = start (see hexpad_controller).
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 
 entity nes_top is
     generic (
         RAM_FILE       : string   := "";
-        PRG_FILE       : string   := "";
+        PRG_FILE       : string   := "../../../roms/donkey_kong_prg.hex";
         PRG_ADDR_WIDTH : positive := 15;          -- 32 KB at $8000
-        CHR_FILE       : string   := "";
-        MIRROR_VERTICAL: boolean  := true
+        --CHR_FILE       : string   := "";
+        CHR_FILE       : string   := "../../../roms/donkey_kong_chr.hex";
+        MIRROR_VERTICAL: boolean  := false
     );
     port (
         clk_in     : in  std_logic;

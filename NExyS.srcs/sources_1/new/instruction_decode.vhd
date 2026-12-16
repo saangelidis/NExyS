@@ -1,26 +1,3 @@
-----------------------------------------------------------------------------------
--- Company: 
--- Engineer: 
--- 
--- Create Date: 12/01/2026 01:02:30 PM
--- Design Name: 
--- Module Name: instruction_decode - Behavioral
--- Project Name: 
--- Target Devices: 
--- Tool Versions: 
--- Description: Combinational 6502 opcode decoder. Takes the opcode held in the
---              instruction register and produces the control signals for it.
---              Cycle-by-cycle sequencing is left to a separate control FSM.
--- 
--- Dependencies: 
--- 
--- Revision:
--- Revision 0.01 - File Created
--- Additional Comments:
--- 
-----------------------------------------------------------------------------------
-
-
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 
