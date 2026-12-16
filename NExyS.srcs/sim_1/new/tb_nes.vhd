@@ -1,6 +1,6 @@
 ----------------------------------------------------------------------------------
 -- Whole-system testbench: nes_top with a program preloaded in CPU RAM
--- (tb_nes_program.hex; cpu_top starts at $0000 until it has a reset vector).
+-- (tb_nes_program.hex; with no PRG ROM the reset vector reads $0000).
 --
 --   $00 LDA #$3F / STA $2006 / LDA #$05 / STA $2006
 --   $0A LDA #$16 / STA $2007          palette $3F05 = $16 (red)
@@ -40,7 +40,7 @@ begin
     cpu_resetn <= '1' after 2 us;
 
     dut : entity work.nes_top
-    generic map (RAM_FILE => PROGRAM)
+    generic map (RAM_FILE => PROGRAM, PRG_FILE => "", CHR_FILE => "")
     port map (
         clk_in     => clk_in,
         cpu_resetn => cpu_resetn,

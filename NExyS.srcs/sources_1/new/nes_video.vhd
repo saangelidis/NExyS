@@ -1,9 +1,3 @@
-----------------------------------------------------------------------------------
--- Takes the place of ball.vhd from the VGA example: turns vga_sync's pixel
--- row/col into a frame buffer read and colours the pixel.
--- The 256x240 NES picture is doubled to 512x480 and centred in 800x600;
--- the border is black.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;

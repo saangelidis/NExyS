@@ -1,7 +1,4 @@
-----------------------------------------------------------------------------------
--- NES colour index ($00-$3F) to 12-bit RGB (4 bits per channel, Nexys A7 VGA).
--- A common 2C02 palette, rounded to 4 bits.
-----------------------------------------------------------------------------------
+-- NES color to 12-bit VGA color. Conversion table from https://www.nesdev.org/wiki/PPU_palettes#2C02
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 

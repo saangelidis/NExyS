@@ -1,34 +1,3 @@
-----------------------------------------------------------------------------------
--- NES PPU (2C02), U5 in the README
---
--- Runs on the system clock and advances one PPU dot each time dot_ce pulses
--- (see ppu_clkgen). One frame is 341 dots x 262 scanlines:
---   scanlines 0-239   visible
---   scanline  240     post-render (idle)
---   scanlines 241-260 vertical blank (flag + NMI set on 241, dot 1)
---   scanline  261     pre-render (flags cleared, scroll reloaded)
---
--- CPU side ($2000-$2007, mirrored every 8 bytes by the CPU decoder):
---   reg_cs is a one-clock strobe. Reads have side effects ($2002 clears vblank,
---   $2007 bumps the VRAM address), so pulse it once per CPU access. reg_dout
---   is registered: valid the clock after the strobe and held until the next read
---   (same timing as ram.vhd).
---
--- VRAM side ($0000-$3EFF: pattern tables + nametables, see ppu_vram):
---   synchronous memory, one clock of read latency. Rendering fetches take two
---   dots each, like the real chip (address on the first dot, data latched on
---   the second). $2007 accesses from the CPU borrow the bus on any clock that is
---   not the one just before a dot (dot_ce_next = '0'), so they never collide
---   with a rendering fetch.
---
--- Palette RAM ($3F00-$3F1F) and OAM (256 bytes) are internal.
---
--- Video out: one pix_we pulse per visible pixel, with its x/y and the 6-bit
--- NES colour index. The colour-emphasis bits of $2001 are not implemented.
--- Known simplifications: sprite overflow is the "correct" count > 8 test,
--- not the buggy diagonal scan of the real chip; the $2002 / vblank race and
--- OAM corruption from mid-frame $2003/$2004 writes are not modelled.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
@@ -229,9 +198,7 @@ begin
                 pix_we <= '0';
                 vv := v;
 
-                -------------------------------------------------------------
-                -- $2007 VRAM access finishing
-                -------------------------------------------------------------
+                -- CPU accessing PPU memory
                 if cpu_rd_done = '1' then
                     read_buf <= vram_rdata;
                 end if;
@@ -241,9 +208,7 @@ begin
                     cpu_rd_done <= not pend_we;
                 end if;
 
-                -------------------------------------------------------------
-                -- one PPU dot
-                -------------------------------------------------------------
+                -- PPU dot - Render
                 if dot_ce = '1' then
                     d  := to_integer(dot);
                     sl := to_integer(scanline);
@@ -483,9 +448,7 @@ begin
                     end if;
                 end if;
 
-                -------------------------------------------------------------
-                -- CPU register access
-                -------------------------------------------------------------
+                -- Memory addressible registers
                 if reg_cs = '1' then
                     rendering := mask(3) or mask(4);
                     render_line := scanline < 240 or scanline = 261;

@@ -1,16 +1,3 @@
-----------------------------------------------------------------------------------
--- PPU side of the NES: everything between the CPU's view of $2000-$2007 and
--- the VGA connector.
---
---   CPU regs --> ppu (U5) --> frame_buffer --> nes_video + vga_sync --> VGA
---                  |
---               ppu_vram: CHR 8 KB + CIRAM 2 KB (U4)
---
--- The PPU renders 256x240 into the frame buffer at the NES dot rate; the VGA
--- side scans it out doubled to 512x480, centred in 800x600 (the vgaball setup).
--- CHR is RAM, so a program uploads its tiles through $2006/$2007, or give
--- CHR_FILE (hex bytes, one per line, see ram.vhd) to preload it like CHR ROM.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 
@@ -22,7 +9,7 @@ entity ppu_top is
     port (
         clk         : in  std_logic;                      -- 40 MHz pixel clock
         reset       : in  std_logic;
-        dot_ce      : in  std_logic;                      -- from ppu_clkgen
+        dot_ce      : in  std_logic;                      
         dot_ce_next : in  std_logic;
         -- CPU side (from address_decoder)
         reg_cs      : in  std_logic;
