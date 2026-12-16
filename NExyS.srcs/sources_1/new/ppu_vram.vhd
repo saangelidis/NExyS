@@ -1,12 +1,3 @@
-----------------------------------------------------------------------------------
--- PPU address space ($0000-$3EFF), U4 in the README
---   $0000-$1FFF  pattern tables -> 8 KB CHR RAM (stands in for cartridge CHR)
---   $2000-$3EFF  nametables     -> 2 KB CIRAM (ram.vhd), $3000+ mirrors $2000+
--- The cartridge picks which address line drives CIRAM A10:
---   MIRROR_VERTICAL = true  : A10 (side-by-side nametables, horizontal scrolling)
---   MIRROR_VERTICAL = false : A11 (stacked nametables, vertical scrolling)
--- Both memories are ram.vhd instances; read data comes out one clock after the address.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 

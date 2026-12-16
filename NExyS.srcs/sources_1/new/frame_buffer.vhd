@@ -1,8 +1,3 @@
-----------------------------------------------------------------------------------
--- 256x240 frame of 6-bit NES colour indices, address = y & x.
--- The PPU writes it at the NES dot rate, the VGA side reads it at the pixel
--- clock; both are on the same clock, so it's a plain simple dual-port block RAM.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;

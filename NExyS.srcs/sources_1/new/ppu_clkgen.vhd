@@ -1,16 +1,3 @@
-----------------------------------------------------------------------------------
--- PPU / CPU clock enables
---
--- Everything runs on the 40 MHz VGA pixel clock. dot_ce pulses at the NES dot
--- rate, made with a fractional accumulator: DOT_INC dots for every DOT_MOD
--- clocks. The default is 89342 dots (one NES frame, 341 x 262) per 663168
--- clocks (one 800x600 VGA frame, 1056 x 628), so the PPU runs at the VGA frame
--- rate: ~5.39 MHz, within half a percent of a real NTSC NES (5.369 MHz).
---
--- dot_ce_next is high on the clock before each dot_ce (the PPU uses it to
--- schedule $2007 accesses). cpu_ce pulses every third dot, the 2A03 rate.
--- The PPU needs at least 3 clocks per dot.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;

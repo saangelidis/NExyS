@@ -1,20 +1,3 @@
-----------------------------------------------------------------------------------
--- Generic synchronous RAM / ROM
---
--- One instance per memory in the system:
---   CPU RAM (U1)      ADDR_WIDTH => 11   2 KB
---   CIRAM / VRAM (U4) ADDR_WIDTH => 11   2 KB nametables
---   CHR (cartridge)   ADDR_WIDTH => 13   8 KB pattern tables
---   PRG (cartridge)   ADDR_WIDTH => 15   32 KB, we => '0', INIT_FILE => program
---
--- Timing: address is sampled on the rising edge while cs = '1'; data_out is
--- valid after that edge (one clock of read latency) and holds while cs = '0'.
--- A write (cs and we) also returns the old contents on data_out (read-first).
---
--- INIT_FILE: optional text file, one hex byte per line ("A9", "05", ...),
--- loaded from address 0 up. Lines past the end of the file stay 0. The same
--- file works in Vivado synthesis, xsim and GHDL. Leave it "" for a blank RAM.
-----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
