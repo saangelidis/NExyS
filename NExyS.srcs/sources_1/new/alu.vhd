@@ -51,7 +51,6 @@ architecture Behavioral of alu is
     calculation : process (ALU_Control, register_1, register_2, carry_in)
         variable sum : unsigned(8 downto 0);
     begin
-        -- defaults: every output has a value on every path
         register_out <= (others => '0');
         carry_out    <= '0';
         overflow     <= '0';

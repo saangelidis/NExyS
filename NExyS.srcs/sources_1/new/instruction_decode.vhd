@@ -4,7 +4,6 @@ use IEEE.STD_LOGIC_1164.ALL;
 -- To use decode types - "use work.decode_pkg.all;"
 package decode_pkg is
 
-    
     type op_type_t is (
         OP_ALU,      
         OP_BRANCH,   
@@ -81,9 +80,7 @@ architecture Behavioral of instruction_decode is
 
 begin
 
-    -- Opcodes are laid out as aaabbbcc. bbb and cc give the addressing mode,
-    -- apart from the exceptions handled below.
-    -- The result is meaningless when op_type = OP_ILLEGAL.
+    -- Opcodes are laid out as aaabbbcc. bbb & (sometimes) cc are used to decode the addressing mode
     mode_decode : process(opcode)
     begin
         addr_mode <= MODE_IMPLIED;

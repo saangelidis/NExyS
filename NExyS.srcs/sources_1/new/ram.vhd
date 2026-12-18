@@ -1,3 +1,6 @@
+-- RAM/ROM or whatever you need
+-- Just an array
+-- Implemented generically, so the synthesizer/implementer should hopefully shove it in the right BRAM intrinsic
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
@@ -23,6 +26,10 @@ end ram;
 architecture Behavioral of ram is
     type mem_t is array (0 to 2 ** ADDR_WIDTH - 1) of std_logic_vector(DATA_WIDTH - 1 downto 0);
 
+    -- Loads values into RAM/ROM from hex dump
+    -- Is synthesizable since the memory array is assigned this at initalization, so Vivado runs this at synthesis to preload the value
+    -- Has to be impure since it relys on the VHDL file I/O library
+    -- Feels kinda wrong to be outside of a testbench - but it does work sooo
     impure function load_init return mem_t is
         file f : text;
         variable l : line;

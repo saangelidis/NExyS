@@ -31,6 +31,7 @@ use IEEE.STD_LOGIC_1164.ALL;
 --library UNISIM;
 --use UNISIM.VComponents.all;
 
+-- Never bothered to rename it, but it can do more than just 1 byte
 entity byte_register is
 --  Port ( );
     generic(

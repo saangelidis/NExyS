@@ -8,6 +8,7 @@
 -- The scene: brick border, diamonds and a platform; four balls (one flipped
 -- both ways, one behind the background); and nine diamond sprites on one line,
 -- of which only eight are drawn.
+-- source: genAI
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;

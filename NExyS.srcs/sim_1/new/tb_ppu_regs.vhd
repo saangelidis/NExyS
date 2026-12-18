@@ -2,6 +2,7 @@
 -- Self-checking PPU register test: drives $2000-$2007 directly (one access
 -- per cpu_ce, like the CPU) and checks read-back behaviour and status flags.
 -- Ends with "ALL TESTS PASSED" or a failure count.
+-- source: genAI
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
