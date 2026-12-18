@@ -1,3 +1,4 @@
+-- Increase NES video from 256 x 240 to 512 x 480
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;

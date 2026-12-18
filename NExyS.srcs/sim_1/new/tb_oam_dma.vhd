@@ -7,6 +7,7 @@
 --   4. DMA again one cycle later, so the other parity is covered:
 --      the two DMAs must take 513 and 514 cycles
 -- Ends with "ALL TESTS PASSED" or a failure count.
+-- source: genAI
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;

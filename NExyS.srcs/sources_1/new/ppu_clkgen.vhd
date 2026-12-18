@@ -1,3 +1,5 @@
+-- Generate the ratio between the PPU & CPU given a 40MHz input clk
+-- 3 PPU cycles per 1 CPU cycle
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
@@ -22,7 +24,7 @@ architecture Behavioral of ppu_clkgen is
     signal next_i : std_logic;
 begin
     next_i      <= '1' when acc + DOT_INC >= DOT_MOD else '0';
-    dot_ce_next <= next_i;
+    dot_ce_next <= next_i; -- dot_ce ensures the CPU can't access VRAM while the PPU is drawing. When dot_ce is active, the PPU hides VRAM to process.
 
     process (clk)
     begin

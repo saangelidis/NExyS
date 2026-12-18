@@ -34,7 +34,7 @@ architecture Behavioral of ppu is
     type palette_t  is array (0 to 31) of std_logic_vector(5 downto 0);
     type byte8_t    is array (0 to 7)  of byte_t;
 
-    -- OAM, split by byte position so sprite evaluation can read a whole entry at once
+    -- OAM
     signal oam_y, oam_tile, oam_attr, oam_x : oam_bank_t := (others => x"FF");
     signal oam_we : std_logic;
     signal palette : palette_t := (others => (others => '0'));
@@ -77,6 +77,7 @@ architecture Behavioral of ppu is
     signal pend_data : byte_t := (others => '0');
     signal cpu_slot, cpu_rd_done : std_logic := '0';
 
+    -- Move VRAM register to next tile on the right
     function inc_coarse_x(vin : std_logic_vector(14 downto 0)) return std_logic_vector is
         variable r : std_logic_vector(14 downto 0) := vin;
     begin
@@ -89,6 +90,7 @@ architecture Behavioral of ppu is
         return r;
     end function;
 
+    -- Move VRAM register one row down
     function inc_y(vin : std_logic_vector(14 downto 0)) return std_logic_vector is
         variable r : std_logic_vector(14 downto 0) := vin;
     begin
@@ -131,7 +133,7 @@ begin
 
     nmi_n <= not (vblank and ctrl(7));
 
-    -- the CPU gets the VRAM bus on any clock that isn't feeding a rendering fetch
+    -- the CPU can use the VRAM bus on any clock that isn't feeding a rendering fetch
     cpu_slot   <= pend_valid and not dot_ce_next;
     vram_addr  <= pend_addr when cpu_slot = '1' else render_addr;
     vram_wdata <= pend_data;
@@ -208,7 +210,7 @@ begin
                     cpu_rd_done <= not pend_we;
                 end if;
 
-                -- PPU dot - Render
+                -- Render dot
                 if dot_ce = '1' then
                     d  := to_integer(dot);
                     sl := to_integer(scanline);
@@ -222,7 +224,7 @@ begin
                     bglo := bg_lo;  bghi := bg_hi;  atlo := at_lo;  athi := at_hi;
 
                     if rendering = '1' and render_line then
-                        -- background shifters: shift, then reload the low byte every 8 dots
+                        -- background shifters
                         if (d >= 2 and d <= 257) or (d >= 322 and d <= 337) then
                             bglo := bglo(14 downto 0) & '0';
                             bghi := bghi(14 downto 0) & '0';
@@ -236,7 +238,7 @@ begin
                             athi(7 downto 0) := (others => at_latch(1));
                         end if;
 
-                        -- background fetches: NT, AT, pattern low, pattern high (2 dots each)
+                        -- background fetches
                         if (d >= 1 and d <= 256) or (d >= 321 and d <= 336) then
                             case phase is
                                 when 0 =>
@@ -392,7 +394,9 @@ begin
 
                         -- priority mux
                         if rendering = '0' then
-                            if vv(13 downto 8) = "111111" then  -- the "background palette hack"
+                            if vv(13 downto 8) = "111111" then  
+                                -- When the VRAM register points to palette ram, the VRAM register is set as the palette entry.
+                                -- Not sure if this is a feature or just because the palette entry logic is reused on the 2C02, but apparently some games require it
                                 pa := vv(4 downto 0);
                             else
                                 pa := "00000";
@@ -434,7 +438,8 @@ begin
                         spr_ovf  <= '0';
                     end if;
 
-                    -- advance the beam; odd frames skip one dot when rendering
+                    -- Move one pixel (dot) right
+                    -- Odd frames skip one dot when rendering, exists as NES clock cycles are not actually inline with the NTSC expectation
                     if d = 340 or (prerender and d = 339 and odd_frame = '1' and rendering = '1') then
                         dot <= (others => '0');
                         if prerender then
@@ -452,7 +457,7 @@ begin
                 if reg_cs = '1' then
                     rendering := mask(3) or mask(4);
                     render_line := scanline < 240 or scanline = 261;
-                    if reg_rw = '0' then
+                    if reg_rw = '0' then -- Register writes
                         io_latch <= reg_din;
                         case reg_addr is
                             when "000" =>                                   -- PPUCTRL
@@ -493,7 +498,7 @@ begin
                             when others =>                                  -- $2002 is read-only
                                 null;
                         end case;
-                    else
+                    else -- Register reads
                         case reg_addr is
                             when "010" =>                                   -- PPUSTATUS
                                 reg_dout <= vblank & spr0_hit & spr_ovf & io_latch(4 downto 0);
@@ -510,7 +515,7 @@ begin
                             when "111" =>                                   -- PPUDATA
                                 a := vv(13 downto 0);
                                 if vv(13 downto 8) = "111111" then
-                                    -- palette reads are immediate; the buffer gets the nametable byte underneath
+                                    -- read out palette value
                                     reg_dout <= io_latch(7 downto 6) & palette(pal_index(vv(4 downto 0)));
                                     a(12) := '0';
                                 else

@@ -1,3 +1,7 @@
+-- Object Attribute Memory DMA
+-- Unlike a true DMA, since this is tied to the CPU clock, they can't share the memory bus 
+-- So the DMA shuts of the CPU for 513 (or 514) cycles while firing
+-- Still faster than load stores
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
@@ -51,7 +55,7 @@ begin
 
                     when S_HALT =>
                         count <= (others => '0');
-                        if cyc_odd = '0' then        -- next cycle is odd: wait one more
+                        if cyc_odd = '0' then        -- The DMA should only finish on even cycles (I think the APU has a slower clock)
                             state <= S_ALIGN;
                         else
                             state <= S_XFER;
@@ -62,7 +66,7 @@ begin
 
                     when S_XFER =>
                         if count(0) = '0' then
-                            data <= bus_rdata;       -- get: latch the source byte
+                            data <= bus_rdata;
                         end if;
                         if count = 511 then
                             state <= S_IDLE;

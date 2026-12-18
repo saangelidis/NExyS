@@ -19,6 +19,7 @@
 -- PROGRAM is opened relative to the simulator's working directory; point it at
 -- NExyS.srcs/sim_1/new/tb_nes_program.hex. Under GHDL, compile a behavioural
 -- clk_wiz_0 in place of the Clocking Wizard IP (xsim simulates the IP itself).
+-- source: genAI
 ----------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
